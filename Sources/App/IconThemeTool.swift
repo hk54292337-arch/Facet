@@ -2,6 +2,9 @@
 //
 //  IconThemeTool.swift
 //  Custom app icons via WebClips + automatic in-place swap in IconState.plist.
+//  One page, one flow: pick the app, type the Home Screen name, pick the
+//  artwork, tap Apply once. The WebClip then carries the new name and icon,
+//  and the original app moves into the App Library.
 //
 
 import SwiftUI
@@ -60,6 +63,8 @@ struct IconThemeTool: View {
                         Label(L("Restore All & Original Layout"), systemImage: "arrow.uturn.backward")
                     }
                     .disabled(model.busy)
+                } footer: {
+                    Text("恢复时会先移除所有替身图标（WebClip），再把桌面布局还原成原来的样子。")
                 }
             }
         }
@@ -100,7 +105,7 @@ struct IconThemeTool: View {
                 }
                 Button(L("Cancel"), role: .cancel) {}
             } message: {
-                Text("将移除所有已创建的自定义图标，并恢复原始桌面布局。")
+                Text(L("This removes all Facet WebClips and restores your original Home Screen layout."))
             }
         )
     }
@@ -137,7 +142,7 @@ private struct IconThemeEditorSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var bundleID = ""
     @State private var title = ""
-    @State private var hideOriginal = true
+    @State private var selectedAppName = ""
     @State private var showAppPicker = false
     @State private var pickerItem: PhotosPickerItem?
     @State private var showPhotoPicker = false
@@ -162,19 +167,37 @@ private struct IconThemeEditorSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                Section(L("Target App")) {
-                    if !homeApps.isEmpty {
-                        Button {
-                            showAppPicker = true
-                        } label: {
-                            Label(L("Choose from Home Screen"), systemImage: "square.grid.2x2")
+                Section {
+                    Button {
+                        showAppPicker = true
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "square.grid.2x2")
+                                .foregroundStyle(Color.accentColor)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(bundleID.isEmpty ? "选择要换图标的 App" : (selectedAppName.isEmpty ? bundleID : selectedAppName))
+                                    .foregroundStyle(.primary)
+                                Text(bundleID.isEmpty ? "从桌面已安装的应用里选" : bundleID)
+                                    .font(.caption.monospaced())
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.tertiary)
                         }
                     }
-                    TextField(L("Bundle ID (e.g. com.tencent.xin)"), text: $bundleID)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .font(.subheadline.monospaced())
-                    TextField(L("Display Name"), text: $title)
+
+                    HStack(spacing: 10) {
+                        Image(systemName: "textformat")
+                            .foregroundStyle(Color.accentColor)
+                        TextField("桌面显示名称（默认原 App 名）", text: $title)
+                    }
+                } header: {
+                    Text("App 与桌面名称")
+                } footer: {
+                    Text("选好 App 后这里会自动填上原 App 名，你可以改成任意想显示的名字。名称和图标一起生效。")
                 }
 
                 Section {
@@ -280,13 +303,15 @@ private struct IconThemeEditorSheet: View {
                 } footer: {
                     if normalized != nil {
                         Text(L("Drag to reposition and pinch to zoom."))
+                    } else {
+                        Text("从相册选一张图当作新图标。")
                     }
                 }
 
                 Section {
-                    Toggle(L("Auto-hide original app & replace in place"), isOn: $hideOriginal)
-                } footer: {
-                    Text(L("Moves the original app icon into the App Library and places the custom icon in its exact Home Screen spot after a SpringBoard refresh."))
+                    Text("点右上角「应用」一次完成：桌面上的替身图标会用新图标 + 新名称，原 App 自动移入 App 资源库。恢复桌面布局时替身一并移除。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 }
             }
             .navigationTitle(L("New Custom Icon"))
@@ -300,7 +325,7 @@ private struct IconThemeEditorSheet: View {
                         guard let img = normalized, !rendering else { return }
                         rendering = true
                         let z = zoom, off = offset, vp = viewportSize
-                        let bid = bundleID, name = title, hide = hideOriginal
+                        let bid = bundleID, name = title
                         Task {
                             let png = await Task.detached(priority: .userInitiated) {
                                 Skins.cropAndRender(img, zoom: z, offset: off,
@@ -309,7 +334,7 @@ private struct IconThemeEditorSheet: View {
                             }.value
                             rendering = false
                             if let png {
-                                onApply(bid, name, png, hide)
+                                onApply(bid, name, png, true)
                                 dismiss()
                             }
                         }
@@ -337,11 +362,10 @@ private struct IconThemeEditorSheet: View {
             .sheet(isPresented: $showAppPicker) {
                 HomeScreenAppPickerSheet(apps: homeApps) { selected in
                     bundleID = selected.bundleID
-                    if title.isEmpty {
-                        // Use the concise part after "·" if present, otherwise displayName
-                        let parts = selected.displayName.components(separatedBy: " · ")
-                        title = parts.last ?? selected.displayName
-                    }
+                    let parts = selected.displayName.components(separatedBy: " · ")
+                    let short = parts.last ?? selected.displayName
+                    selectedAppName = short
+                    title = short
                 }
             }
         }
