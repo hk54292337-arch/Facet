@@ -84,10 +84,16 @@ struct PosterSettingsView: View {
             let ok = PosterCollections.rebuild()
             await MainActor.run {
                 busy = false
-                note = ok
-                    ? "已重建系统壁纸集合，接着会自动打开 PosterBoard，请到后台把它上滑关闭。"
-                    : "重建失败：当前系统没有暴露 IPSettingsUtilities。"
-                if ok { PosterBoardLauncher.open() }
+                let launched = PosterBoardLauncher.open()
+                if ok {
+                    note = launched
+                        ? "已重建壁纸集合并打开 PosterBoard，请到后台把它上滑关闭。"
+                        : "已重建壁纸集合，但没能自动打开 PosterBoard，请手动打开再关掉。"
+                } else {
+                    note = launched
+                        ? "系统没有暴露 IPSettingsUtilities，已直接打开 PosterBoard，请到后台把它上滑关闭。"
+                        : "系统没有暴露 IPSettingsUtilities，也没能打开 PosterBoard。"
+                }
             }
         }
     }
