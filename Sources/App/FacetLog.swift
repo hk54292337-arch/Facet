@@ -69,7 +69,7 @@ struct LogView: View {
 
     private func shareLog() {
         guard !log.lines.isEmpty else { return }
-        let name = "Facet-session-\(Int(Date.now.timeIntervalSince1970)).log"
+        let name = "session-\(Int(Date.now.timeIntervalSince1970)).log"
         export = try? TemporaryExport(data: Data(log.text.utf8), name: name)
     }
 

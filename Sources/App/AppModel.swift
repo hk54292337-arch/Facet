@@ -51,7 +51,7 @@ final class AppModel: ObservableObject {
     func bootstrap() async {
         guard cards.isEmpty else { return }
         Hotd0g.installLogger()
-        FacetLog.shared.append("[app] Facet \(Brand.version) (\(Brand.build)) · iOS \(UIDevice.current.systemVersion) · \(UIDevice.current.model)")
+        FacetLog.shared.append("[app] \(Brand.name) \(Brand.version) (\(Brand.build)) · iOS \(UIDevice.current.systemVersion) · \(UIDevice.current.model)")
         FacetLog.shared.append("[app] signing: " + Hotd0g.signingSummary())
         if Hotd0g.bundleMismatch() {
             FacetLog.shared.append("[app] the signature application-identifier belongs to another app; siriactionsd will refuse XPC (4097)")
