@@ -13,6 +13,7 @@
 #import <Foundation/Foundation.h>
 #include <stdint.h>
 #include <stdbool.h>
+#include <CoreFoundation/CoreFoundation.h>
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -26,6 +27,13 @@ int64_t wq_grant(NSString *path, NSString *group, bool alt_flags, bool create_di
 
 /// Releases a handle returned by `wq_grant`.
 void wq_release(int64_t handle);
+
+// SecTask SPI (declared here so Swift can read the signed entitlements).
+typedef struct CF_BRIDGED_TYPE(id) __SecTask *SecTaskRef;
+
+SecTaskRef _Nullable SecTaskCreateFromSelf(CFAllocatorRef _Nullable allocator) CF_RETURNS_RETAINED;
+
+CFTypeRef _Nullable SecTaskCopyValueForEntitlement(SecTaskRef _Nonnull task, CFStringRef _Nonnull entitlement, CFErrorRef _Nullable * _Nullable error) CF_RETURNS_RETAINED;
 
 NS_ASSUME_NONNULL_END
 
