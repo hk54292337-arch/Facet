@@ -8,5 +8,13 @@
 	                resolveBookmarkData path, which is what WCLab relies on.
 	     Add <key>com.apple.developer.siri</key><true/> here only if the signing
 	     certificate and profile actually carry the entitlement. -->
+	<!-- The cross-container tools (lock screen wallpapers, keypad themes,
+	     lock screen footnote) use worse_query, which anchors on an App
+	     Group container. The group must also be present in the signing
+	     certificate and profile. -->
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>group.com.huami.facet</string>
+	</array>
 </dict>
 </plist>
