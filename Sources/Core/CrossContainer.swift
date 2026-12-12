@@ -12,6 +12,7 @@
 import Foundation
 import Security
 import Darwin
+import ObjectiveC
 
 enum FeatureGate {
     /// The cross-container features are confirmed on iOS 26 through 27.2.x.
@@ -138,47 +139,37 @@ enum CrossContainer {
         return true
     }
 
-    /// Finds the data container of another app or system group by its identifier.
-    /// containermanagerd will hand out the path for any identifier; walking the
-    /// shared directory is only a fallback, because the walk needs a grant for
-    /// the root that the query service will not issue.
+    /// Finds the data container of another app by its identifier. The path is
+    /// treated as metadata: containermanagerd and LaunchServices both know it,
+    /// and worse_query supplies the extension that makes it readable.
     static func locate(identifier: String) -> String? {
         lastDiagnostic = ""
         if let path = cl_pathForIdentifier(identifier), !path.isEmpty {
             if grant(path) { return path }
-            lastDiagnostic = "已定位 \(path)，但授权失败（\(lastGrantCode)）"
-        } else {
-            lastDiagnostic = cl_lastDiagnostic()
+            lastDiagnostic = "容器查询定位到 \(path)，但授权失败（\(lastGrantCode)）"
         }
-        let fm = FileManager.default
-        let roots = [
-            "/private/var/mobile/Containers/Shared/AppGroup",
-            "/private/var/mobile/Containers/Data/Application",
-        ]
-        for root in roots {
-            guard grant(root), let children = try? fm.contentsOfDirectory(atPath: root) else { continue }
-            for child in children where !child.hasPrefix(".") {
-                let path = root + "/" + child
-                guard containerIdentifier(at: path) == identifier else { continue }
-                if grant(path) { return path }
-            }
+        if let path = appContainerPath(identifier) {
+            if grant(path) { return path }
+            lastDiagnostic = "LaunchServices 定位到 \(path)，但授权失败（\(lastGrantCode)）"
         }
-        if lastDiagnostic.isEmpty { lastDiagnostic = "找不到 \(identifier) 的容器" }
+        if lastDiagnostic.isEmpty {
+            lastDiagnostic = cl_lastDiagnostic() + "；LaunchServices 没有返回路径"
+        }
         return nil
     }
 
-    private static func containerIdentifier(at path: String) -> String? {
-        let fm = FileManager.default
-        let metadata = path + "/.com.apple.mobile_container_manager.metadata.plist"
-        if let data = fm.contents(atPath: metadata),
-           let dict = (try? PropertyListSerialization.propertyList(from: data, options: [], format: nil)) as? [String: Any],
-           let identifier = dict["MCMMetadataIdentifier"] as? String, !identifier.isEmpty {
-            return identifier
-        }
-        var buffer = [CChar](repeating: 0, count: 512)
-        let length = getxattr(path, "com.apple.mobile_container_manager_identifier", &buffer, buffer.count, 0, 0)
-        if length > 0 { return String(cString: buffer) }
-        return nil
+    /// App containers are listed by LaunchServices.
+    private static func appContainerPath(_ identifier: String) -> String? {
+        guard !identifier.hasPrefix("group."), !identifier.hasPrefix("systemgroup.") else { return nil }
+        guard let cls: AnyObject = NSClassFromString("LSApplicationProxy"),
+              let anyClass = cls as? AnyClass else { return nil }
+        let selector = NSSelectorFromString("applicationProxyForIdentifier:")
+        guard let method = class_getClassMethod(anyClass, selector) else { return nil }
+        typealias Fn = @convention(c) (AnyObject, Selector, NSString) -> AnyObject?
+        let fn = unsafeBitCast(method_getImplementation(method), to: Fn.self)
+        guard let proxy = fn(cls, selector, identifier as NSString) else { return nil }
+        guard let url = proxy.value(forKey: "dataContainerURL") as? URL else { return nil }
+        return url.path
     }
 
     /// Writes a file in place. Foundation's atomic temp-file-and-rename is not
