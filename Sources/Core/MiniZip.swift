@@ -127,10 +127,10 @@ enum MiniZip {
         var output = Data(count: size)
         let written = output.withUnsafeMutableBytes { destination -> Int in
             input.withUnsafeBytes { source -> Int in
-                compression_decode_buffer(
+                Int(compression_decode_buffer(
                     destination.bindMemory(to: UInt8.self).baseAddress!, size,
                     source.bindMemory(to: UInt8.self).baseAddress!, input.count,
-                    nil, COMPRESSION_ZLIB)
+                    nil, COMPRESSION_ZLIB))
             }
         }
         guard written == size else { throw MiniZipError.invalid }
