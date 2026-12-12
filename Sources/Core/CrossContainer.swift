@@ -22,7 +22,7 @@ enum FeatureGate {
     }()
 
     static let warning = "仅支持 iOS 26 – 27.2.1。请勿升级系统，升级后这些功能会失效。"
-    static let signingHint = "签名时需要保留 App Group 权限（group.com.huami.facet）。"
+    static let signingHint = "请点「重试」重新连接系统目录；若多次失败，请卸载后重新安装本应用。"
 }
 
 enum CrossContainer {
