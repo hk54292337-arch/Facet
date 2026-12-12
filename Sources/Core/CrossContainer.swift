@@ -22,25 +22,61 @@ enum FeatureGate {
     }()
 
     static let warning = "仅支持 iOS 26 – 27.2.1。请勿升级系统，升级后这些功能会失效。"
-    static let signingHint = "请点「重试」重新连接系统目录；若多次失败，请卸载后重新安装本应用。"
+
+    /// Explains a failed connection without naming the internals.
+    static var signingHint: String {
+        if CrossContainer.hasSignedGroup {
+            return "请点「重试」重新连接系统目录；若仍失败，重启手机后再试一次。"
+        }
+        return "当前安装方式的签名没有附带共享权限，这三个功能无法使用。需要保留 App Group 重新签名安装。"
+    }
 }
 
 enum CrossContainer {
+    /// Kept only as the last fallback; the group actually used is read from the
+    /// signature, so re-signed builds with another bundle identifier still work.
     static let preferredGroup = "group.com.huami.facet"
 
     private static var handles: [Int64] = []
     private static var granted: Set<String> = []
     private static let lock = NSLock()
 
-    /// The App Group this build was signed with, preferring the project's own.
-    static var appGroup: String {
-        if let task = SecTaskCreateFromSelf(nil),
-           let value = SecTaskCopyValueForEntitlement(task, "com.apple.security.application-groups" as CFString, nil),
-           let groups = value as? [String] {
-            if groups.contains(preferredGroup) { return preferredGroup }
-            if let any = groups.first(where: { $0.hasPrefix("group.") }) { return any }
+    /// App Groups present in the running signature.
+    static var signedGroups: [String] {
+        guard let task = SecTaskCreateFromSelf(nil),
+              let value = SecTaskCopyValueForEntitlement(task, "com.apple.security.application-groups" as CFString, nil),
+              let groups = value as? [String] else { return [] }
+        return groups.filter { $0.hasPrefix("group.") }
+    }
+
+    /// True when the signature carries at least one usable App Group.
+    static var hasSignedGroup: Bool { !signedGroups.isEmpty }
+
+    /// Every group worth trying, most specific first: the one derived from the
+    /// current bundle identifier, then whatever the signature carries, then the
+    /// project default.
+    private static var groupCandidates: [String] {
+        var list: [String] = []
+        if let bundle = Bundle.main.bundleIdentifier {
+            list.append("group." + bundle)
         }
-        return preferredGroup
+        for group in signedGroups where !list.contains(group) {
+            list.append(group)
+        }
+        if !list.contains(preferredGroup) {
+            list.append(preferredGroup)
+        }
+        return list
+    }
+
+    /// A group that can actually be opened, or the best guess when none can.
+    static var appGroup: String {
+        for group in groupCandidates {
+            if FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) != nil {
+                return group
+            }
+        }
+        return groupCandidates.first ?? preferredGroup
     }
 
     /// Grants this process read and write access to a path outside its sandbox.
@@ -54,7 +90,11 @@ enum CrossContainer {
         }
         let altFlags = ProcessInfo.processInfo.operatingSystemVersion.majorVersion == 26
             && path.contains("/Containers/Shared/AppGroup")
-        let handle = wq_grant(path, appGroup, altFlags, create)
+        var handle = wq_grant(path, appGroup, altFlags, create)
+        if handle < 0, hasSignedGroup, appGroup != signedGroups[0] {
+            // A different signed group sometimes behaves better than the derived one.
+            handle = wq_grant(path, signedGroups[0], altFlags, create)
+        }
         if handle >= 0 {
             lock.lock()
             handles.append(handle)
