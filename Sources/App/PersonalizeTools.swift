@@ -225,9 +225,9 @@ enum PosterBoardEngine {
 
     private static func setPlistValue(_ value: String, forKey key: String, in file: URL) {
         guard let data = FileManager.default.contents(atPath: file.path),
-              var dict = (try? PropertyListSerialization.propertyList(from: data, options: [], format: nil)) as? [String: Any],
-              let updated = try? PropertyListSerialization.data(fromPropertyList: dict, format: .binary, options: 0) else { return }
+              var dict = (try? PropertyListSerialization.propertyList(from: data, options: [], format: nil)) as? [String: Any] else { return }
         dict[key] = value
+        guard let updated = try? PropertyListSerialization.data(fromPropertyList: dict, format: .binary, options: 0) else { return }
         try? updated.write(to: file, options: .atomic)
     }
 
