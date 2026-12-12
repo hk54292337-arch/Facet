@@ -108,6 +108,10 @@ int64_t wq_grant(NSString *target, NSString *group, bool alt_flags, bool create_
         }
 
         touched_symlink = true;
+        // A freshly signed build may be the first thing to ever touch this
+        // group's container, so Library may not exist yet.
+        NSString *library = [[groupRoot URLByAppendingPathComponent: @"Library"] path];
+        [files createDirectoryAtPath: library withIntermediateDirectories: YES attributes: nil error: nil];
         [files removeItemAtPath: caches error: nil];
         if ([files createSymbolicLinkAtPath: caches withDestinationPath: target error: nil] == false) {
             final_handle = -4;

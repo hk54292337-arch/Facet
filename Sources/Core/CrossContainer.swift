@@ -26,7 +26,8 @@ enum FeatureGate {
     /// Explains a failed connection without naming the internals.
     static var signingHint: String {
         if CrossContainer.hasSignedGroup {
-            return "请点「重试」重新连接系统目录；若仍失败，重启手机后再试一次。"
+            let detail = CrossContainer.lastDiagnostic
+            return detail.isEmpty ? "请点「重试」重新连接系统目录。" : "诊断：" + detail
         }
         return "当前安装方式的签名没有附带共享权限，这三个功能无法使用。需要保留 App Group 重新签名安装。"
     }
@@ -40,6 +41,11 @@ enum CrossContainer {
     private static var handles: [Int64] = []
     private static var granted: Set<String> = []
     private static let lock = NSLock()
+
+    /// Last problem seen while locating a container, shown on screen so a
+    /// failure can be diagnosed without a debugger.
+    static private(set) var lastDiagnostic = ""
+    static private(set) var lastGrantCode: Int64 = 0
 
     /// App Groups present in the running signature.
     static var signedGroups: [String] {
@@ -91,9 +97,11 @@ enum CrossContainer {
         let altFlags = ProcessInfo.processInfo.operatingSystemVersion.majorVersion == 26
             && path.contains("/Containers/Shared/AppGroup")
         var handle = wq_grant(path, appGroup, altFlags, create)
-        if handle < 0, hasSignedGroup, appGroup != signedGroups[0] {
+        lastGrantCode = handle
+        if handle < 0, hasSignedGroup, let first = signedGroups.first, appGroup != first {
             // A different signed group sometimes behaves better than the derived one.
-            handle = wq_grant(path, signedGroups[0], altFlags, create)
+            handle = wq_grant(path, first, altFlags, create)
+            lastGrantCode = handle
         }
         if handle >= 0 {
             lock.lock()
@@ -131,7 +139,17 @@ enum CrossContainer {
     }
 
     /// Finds the data container of another app or system group by its identifier.
+    /// containermanagerd will hand out the path for any identifier; walking the
+    /// shared directory is only a fallback, because the walk needs a grant for
+    /// the root that the query service will not issue.
     static func locate(identifier: String) -> String? {
+        lastDiagnostic = ""
+        if let path = cl_pathForIdentifier(identifier), !path.isEmpty {
+            if grant(path) { return path }
+            lastDiagnostic = "已定位 \(path)，但授权失败（\(lastGrantCode)）"
+        } else {
+            lastDiagnostic = cl_lastDiagnostic()
+        }
         let fm = FileManager.default
         let roots = [
             "/private/var/mobile/Containers/Shared/AppGroup",
@@ -145,6 +163,7 @@ enum CrossContainer {
                 if grant(path) { return path }
             }
         }
+        if lastDiagnostic.isEmpty { lastDiagnostic = "找不到 \(identifier) 的容器" }
         return nil
     }
 
