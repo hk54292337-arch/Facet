@@ -128,7 +128,7 @@ enum MiniZip {
         let written = output.withUnsafeMutableBytes { destination -> Int in
             input.withUnsafeBytes { source -> Int in
                 compression_decode_buffer(
-                    destination.bindMemory(to: UInt8.self), size,
+                    destination.bindMemory(to: UInt8.self).baseAddress!, size,
                     source.bindMemory(to: UInt8.self).baseAddress!, input.count,
                     nil, COMPRESSION_ZLIB)
             }
