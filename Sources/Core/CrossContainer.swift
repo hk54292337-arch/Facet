@@ -236,6 +236,9 @@ enum CrossContainer {
     /// always covered by a granted extension, so existing files are opened and
     /// truncated directly.
     static func write(_ data: Data, to path: String) throws {
+        // The extension granted for a directory does not always cover the file
+        // inside it, so the file itself is granted before anything is written.
+        _ = grant(path, create: true)
         if FileManager.default.fileExists(atPath: path) {
             let fd = open(path, O_WRONLY | O_TRUNC)
             if fd >= 0 {
