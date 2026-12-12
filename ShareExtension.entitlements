@@ -2,12 +2,15 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- Must match the app's group exactly: worse_query uses this shared
-	     container as its anchor, and the container only exists when both the
-	     app and its extension declare the same group. -->
+	<!-- Must match the app's list exactly: worse_query anchors on a group
+	     container that both bundles declare. -->
 	<key>com.apple.security.application-groups</key>
 	<array>
-		<string>group.com.huami.facet</string>
+		<string>group.365f6ece4dc365fb.1</string>
+		<string>group.365f6ece4dc365fb.2</string>
+		<string>group.365f6ece4dc365fb.3</string>
+		<string>group.365f6ece4dc365fb.4</string>
+		<string>group.365f6ece4dc365fb.5</string>
 	</array>
 </dict>
 </plist>

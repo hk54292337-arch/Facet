@@ -2,21 +2,16 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- com.apple.developer.siri is OPTIONAL.
-	     Present  → the app makes one gated control call to verify the XPC link.
-	     Absent   → the shim skips that call and goes straight to the ungated
-	                resolveBookmarkData path.
-	     Add <key>com.apple.developer.siri</key><true/> here only if the signing
-	     certificate and profile actually carry the entitlement. -->
-	<!-- The cross-container tools (lock screen wallpapers, keypad themes,
-	     lock screen footnote) anchor on an App Group container. The group below
-	     follows the bundle identifier, and the group must also be present in the
-	     signing certificate and profile. Re-signed builds read whatever groups
-	     the signature actually carries, so a renamed bundle still works as long
-	     as its signature keeps an App Group. -->
+	<!-- The groups below are the ones the signing profile actually carries.
+	     Both the app and its extension must list exactly the same set, or the
+	     shared container cannot be used as the worse_query anchor. -->
 	<key>com.apple.security.application-groups</key>
 	<array>
-		<string>group.$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+		<string>group.365f6ece4dc365fb.1</string>
+		<string>group.365f6ece4dc365fb.2</string>
+		<string>group.365f6ece4dc365fb.3</string>
+		<string>group.365f6ece4dc365fb.4</string>
+		<string>group.365f6ece4dc365fb.5</string>
 	</array>
 </dict>
 </plist>
