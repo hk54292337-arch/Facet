@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //
 //  PosterSettingsView.swift
-//  PosterBoard maintenance. Only two safe actions live here: rebuild the system
-//  collections (Erosion / Pocket Poster "Reset Collections") and delete the
-//  wallpapers this app itself wrote. A provider's descriptors folder also holds
-//  the system wallpapers, so it is never wiped wholesale.
+//  PosterBoard maintenance. The store reset moves PosterBoard's whole store
+//  aside so the next launch rebuilds every provider from the system bundles;
+//  removal only touches descriptors this app wrote.
 //
 
 import SwiftUI
@@ -33,9 +32,16 @@ struct PosterSettingsView: View {
 
             Section {
                 Button {
+                    resetStore()
+                } label: {
+                    Label("彻底重置壁纸存储（重建全部壁纸）", systemImage: "exclamationmark.arrow.circlepath")
+                }
+                .disabled(busy)
+
+                Button {
                     rebuild()
                 } label: {
-                    Label("恢复系统壁纸（重建集合）", systemImage: "arrow.clockwise")
+                    Label("重建壁纸合集（不动存储）", systemImage: "arrow.clockwise")
                 }
                 .disabled(busy)
 
@@ -48,7 +54,7 @@ struct PosterSettingsView: View {
             } header: {
                 Label("修复", systemImage: "wrench.and.screwdriver")
             } footer: {
-                Text("系统壁纸不见了就点「恢复系统壁纸」，然后到后台关掉自动打开的 PosterBoard。删除只清本 App 写过的那几个壁纸，不会碰系统自带的。")
+                Text("背景图库全黑或空白时，先点「彻底重置壁纸存储」，它会自动打开 PosterBoard，再到后台把它上滑关闭。删除只清本 App 写过的那几个壁纸。")
             }
         }
         .navigationTitle("壁纸设置")
@@ -73,6 +79,44 @@ struct PosterSettingsView: View {
                 container = path
                 if force {
                     note = path.isEmpty ? "没有找到 PosterBoard 容器。" : "已获取路径。"
+                }
+            }
+        }
+    }
+
+    /// Moves PosterBoard's whole store aside so the next launch rebuilds every
+    /// provider from the system bundles. This is the only way back when the
+    /// gallery shows blank or black cards.
+    private func resetStore() {
+        guard container.isEmpty == false else {
+            note = "尚未连接 PosterBoard 容器。"
+            locate(force: true)
+            return
+        }
+        busy = true
+        let root = container + "/Library/Application Support/PRBPosterExtensionDataStore"
+        let backup = container + "/Library/Application Support/PRBPosterExtensionDataStore.bak"
+        let containerPath = container
+        Task.detached(priority: .userInitiated) {
+            let fm = FileManager.default
+            _ = CrossContainer.grant(containerPath)
+            _ = CrossContainer.grant(root)
+            try? fm.removeItem(atPath: backup)
+            var moved = true
+            do {
+                try fm.moveItem(atPath: root, toPath: backup)
+            } catch {
+                moved = false
+            }
+            let launched = PosterBoardLauncher.open()
+            await MainActor.run {
+                busy = false
+                if moved {
+                    note = launched
+                        ? "已把旧壁纸存储移走并打开 PosterBoard，等它重建完成后到后台把它上滑关闭。"
+                        : "已把旧壁纸存储移走，请手动打开 PosterBoard 再关掉。"
+                } else {
+                    note = "移动存储失败：请确认容器路径已获取、权限正常，再试一次。"
                 }
             }
         }
