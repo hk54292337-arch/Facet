@@ -8,7 +8,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.2.5"
+    MARKETING_VERSION: "0.2.6"
     CURRENT_PROJECT_VERSION: "1"
     TARGETED_DEVICE_FAMILY: "1"
     CODE_SIGN_STYLE: Automatic
@@ -21,6 +21,11 @@ targets:
     platform: iOS
     sources:
       - path: Sources
+        excludes:
+          - "ShareExtension/**"
+    dependencies:
+      - target: FacetShare
+        embed: true
     settings:
       base:
         PRODUCT_NAME: Facet
@@ -36,8 +41,26 @@ targets:
         GENERATE_INFOPLIST_FILE: NO
         OTHER_LDFLAGS: "-Wl,-no_compact_unwind"
 
+  FacetShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Sources/ShareExtension
+    settings:
+      base:
+        PRODUCT_NAME: FacetShare
+        PRODUCT_BUNDLE_IDENTIFIER: com.huami.facet.share
+        INFOPLIST_FILE: Sources/ShareExtension/Info.plist
+        CODE_SIGN_ENTITLEMENTS: ShareExtension.entitlements
+        CODE_SIGNING_ALLOWED: NO
+        CODE_SIGNING_REQUIRED: NO
+        CODE_SIGN_IDENTITY: ""
+        GENERATE_INFOPLIST_FILE: NO
+        SKIP_INSTALL: YES
+
 schemes:
   Facet:
     build:
       targets:
         Facet: all
+        FacetShare: all
