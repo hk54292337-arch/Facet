@@ -7,6 +7,7 @@
 import SwiftUI
 import UIKit
 import Security
+import CryptoKit
 
 struct RootView: View {
     @EnvironmentObject private var model: AppModel
@@ -164,6 +165,7 @@ final class LicenseManager: ObservableObject {
     @Published var expiresAt: Date?
     @Published var planName: String = ""
 
+    private let serverPublicKey = "sSvtgFE5TZ1GyaWqPIy6JYOckrSD_jBHXFotZbo1CUg"
     private let baseURL = "https://api.gggggka.bond/license"
     private let tokenKey = "license.token"
     private let deviceKey = "license.device"
@@ -177,8 +179,47 @@ final class LicenseManager: ObservableObject {
 
     var isExpiringSoon: Bool {
         guard !isPermanent, let date = expiresAt else { return false }
-        let left = date.timeIntervalSinceNow
+        let left = date.timeIntervalSince(currentDate)
         return left > 0 && left <= 48 * 3600
+    }
+
+    /// 用服务器时间校正本机时钟，防止用户回拨时间延长授权。
+    var currentDate: Date { Date().addingTimeInterval(clockOffset) }
+
+    private var clockOffset: TimeInterval {
+        get { UserDefaults.standard.double(forKey: "license.clockOffset") }
+        set { UserDefaults.standard.set(newValue, forKey: "license.clockOffset") }
+    }
+
+    private func decodeBase64URL(_ text: String) -> Data? {
+        var value = text.replacingOccurrences(of: "-", with: "+")
+            .replacingOccurrences(of: "_", with: "/")
+        while value.count % 4 != 0 { value.append("=") }
+        return Data(base64Encoded: value)
+    }
+
+    /// 校验服务器 Ed25519 签名，返回签名内的权威字段。
+    private func verifiedPayload(_ reply: [String: Any]) -> [String: Any]? {
+        guard let dataText = reply["data"] as? String,
+              let sigText = reply["sig"] as? String,
+              let raw = decodeBase64URL(dataText),
+              let signature = decodeBase64URL(sigText),
+              let keyBytes = decodeBase64URL(serverPublicKey),
+              let key = try? Curve25519.Signing.PublicKey(rawRepresentation: keyBytes) else { return nil }
+        guard key.isValidSignature(signature, for: raw),
+              let object = try? JSONSerialization.jsonObject(with: raw),
+              let payload = object as? [String: Any] else { return nil }
+        return payload
+    }
+
+    private func applyServerClock(_ reply: [String: Any]) {
+        guard let ts = reply["ts"] as? NSNumber else {
+            if let t = reply["time"] as? NSNumber {
+                clockOffset = t.doubleValue - Date().timeIntervalSince1970
+            }
+            return
+        }
+        clockOffset = ts.doubleValue - Date().timeIntervalSince1970
     }
 
     var deviceID: String {
@@ -191,7 +232,7 @@ final class LicenseManager: ObservableObject {
     func remainingText(at date: Date) -> String {
         if isPermanent { return "永久" }
         guard let expiry = expiresAt else { return "0 分" }
-        let seconds = Int(max(0, expiry.timeIntervalSince(date)))
+        let seconds = Int(max(0, expiry.timeIntervalSince(currentDate)))
         if seconds <= 0 { return "0 分" }
         let days = seconds / 86400
         let hours = (seconds % 86400) / 3600
@@ -226,12 +267,17 @@ final class LicenseManager: ObservableObject {
         defer { busy = false }
 
         do {
-            let reply = try await post("/activate", [
+            let response = try await post("/activate", [
                 "code": code,
                 "device_id": deviceID,
                 "device_name": UIDevice.current.name,
                 "app_version": Brand.version,
             ])
+            guard let reply = verifiedPayload(response) else {
+                errorText = "授权校验失败（响应签名无效），请更新到最新版本"
+                return
+            }
+            applyServerClock(reply)
             if let ok = reply["ok"] as? Bool, ok {
                 if let token = reply["token"] as? String { Keychain.set(token, key: tokenKey) }
                 apply(reply)
@@ -248,7 +294,15 @@ final class LicenseManager: ObservableObject {
 
     private func verify(token: String) async {
         do {
-            let reply = try await post("/verify", ["token": token, "device_id": deviceID])
+            let response = try await post("/verify", ["token": token, "device_id": deviceID])
+            guard let reply = verifiedPayload(response) else {
+                Keychain.del(tokenKey)
+                expiresAt = nil
+                status = .inactive
+                message = "授权校验失败（响应签名无效），请更新到最新版本"
+                return
+            }
+            applyServerClock(reply)
             if let ok = reply["ok"] as? Bool, ok {
                 apply(reply)
                 lastVerifyAt = Date()
@@ -273,7 +327,7 @@ final class LicenseManager: ObservableObject {
     private func fallback() {
         if let cached = UserDefaults.standard.object(forKey: cacheKey) as? Double {
             let expiry = Date(timeIntervalSince1970: cached)
-            if expiry > Date() {
+            if expiry > currentDate {
                 expiresAt = expiry
                 status = .active
                 return
