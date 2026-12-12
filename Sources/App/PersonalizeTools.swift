@@ -499,7 +499,7 @@ enum KeypadKey: String, CaseIterable {
     }
 
     /// The letters printed under the digit; `+` for zero, nothing for 1, * and #.
-    private var letters: String {
+    var letters: String {
         switch self {
         case .two: return "A B C"
         case .three: return "D E F"
