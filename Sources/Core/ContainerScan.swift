@@ -4,11 +4,10 @@
 //  Finds another app's data container.
 //
 //  container_query refuses a single container this app does not own, and
-//  LaunchServices stopped returning dataContainerURL, so both routes fail for
-//  springboard-owned apps such as PosterBoard and MobilePhone. The way through:
-//  iterate every container the daemon is willing to list, then read each
-//  folder's .com.apple.mobile_container_manager.metadata.plist, which names
-//  its owner (MCMMetadataIdentifier).
+//  LaunchServices stopped returning dataContainerURL. The way through is to
+//  iterate every container the daemon lists (MCM), then ask worse_query for a
+//  sandbox extension on each candidate and read its metadata plist, which
+//  names the owner (MCMMetadataIdentifier).
 //
 
 import Foundation
@@ -21,20 +20,24 @@ enum ContainerScan {
         for path in MCM.appDataPaths() {
             if owner(of: path) == identifier { return path }
         }
-        // Fallback for the case where the list is empty but the folder is
-        // already reachable through a sandbox extension.
-        guard CrossContainer.grant(dataRoot),
-              let names = try? FileManager.default.contentsOfDirectory(atPath: dataRoot) else { return nil }
-        for name in names {
-            let directory = dataRoot + "/" + name
-            if owner(of: directory) == identifier { return directory }
-        }
         return nil
     }
 
     /// Bundle identifier recorded inside a container folder.
+    ///
+    /// The path is granted directly: lstat on a container we do not own often
+    /// answers ENOENT, which is why the generic grant path gives up before it
+    /// ever asks worse_query for a token.
     static func owner(of path: String) -> String? {
-        guard CrossContainer.grant(path) else { return nil }
+        var handle = wq_grant(path, CrossContainer.appGroup, false, true)
+        if handle < 0, let first = CrossContainer.signedGroups.first {
+            handle = wq_grant(path, first, false, true)
+        }
+        if handle >= 0 {
+            wq_release(handle)
+        } else {
+            _ = try? Hotd0g.grant(path)
+        }
         let metadata = path + "/.com.apple.mobile_container_manager.metadata.plist"
         guard let data = FileManager.default.contents(atPath: metadata),
               let object = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil),
