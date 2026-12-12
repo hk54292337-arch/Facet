@@ -46,7 +46,6 @@ struct RootView: View {
                 .tag(1)
         }
         .tint(.blue)
-        .safeAreaInset(edge: .bottom) { LicenseFooter() }
         .task { await model.bootstrap() }
     }
 }
@@ -60,35 +59,6 @@ struct BrandMark: View {
             .frame(width: size, height: size)
             .clipShape(RoundedRectangle(cornerRadius: size * 0.22, style: .continuous))
             .accessibilityHidden(true)
-    }
-}
-
-// MARK: - 授权状态条
-
-struct LicenseFooter: View {
-    @StateObject private var license = LicenseManager.shared
-
-    var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
-            HStack(spacing: 10) {
-                Image(systemName: license.isExpiringSoon ? "exclamationmark.triangle.fill" : "checkmark.seal.fill")
-                    .foregroundStyle(license.isExpiringSoon ? Color.orange : Color.green)
-                Text(license.isPermanent ? "授权：永久有效"
-                     : (license.isExpiringSoon
-                        ? "授权剩余 \(license.remainingText(at: context.date))，即将到期，请续费"
-                        : "授权剩余 \(license.remainingText(at: context.date))"))
-                    .font(.caption)
-                    .foregroundStyle(license.isExpiringSoon ? Color.orange : Color.primary)
-                    .lineLimit(2)
-                Spacer(minLength: 6)
-                Button("购卡点我") { license.openShop() }
-                    .font(.caption.weight(.semibold))
-                    .buttonStyle(.borderless)
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 9)
-            .background(.bar)
-        }
     }
 }
 

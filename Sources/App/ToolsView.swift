@@ -8,6 +8,8 @@ import SwiftUI
 
 struct ToolsView: View {
     @EnvironmentObject private var model: AppModel
+    @StateObject private var license = LicenseManager.shared
+    @State private var showRenew = false
 
     var body: some View {
         List {
@@ -68,8 +70,35 @@ struct ToolsView: View {
                             detail: L("What each operation did"))
                 }
             }
+
+            Section {
+                HStack {
+                    Image(systemName: license.isExpiringSoon ? "exclamationmark.triangle.fill" : "checkmark.seal.fill")
+                        .foregroundStyle(license.isExpiringSoon ? Color.orange : Color.green)
+                    Text("授权状态")
+                    Spacer()
+                    TimelineView(.periodic(from: .now, by: 1)) { context in
+                        Text(license.isPermanent
+                             ? "永久有效"
+                             : "剩余 \(license.remainingText(at: context.date))")
+                            .font(.subheadline)
+                            .foregroundStyle(license.isExpiringSoon ? Color.orange : Color.secondary)
+                    }
+                }
+
+                Button("购卡点我") { license.openShop() }
+            }
         }
         .navigationTitle(Brand.name)
+        .onAppear {
+            if license.isExpiringSoon { showRenew = true }
+        }
+        .alert("授权即将到期", isPresented: $showRenew) {
+            Button("购卡点我") { license.openShop() }
+            Button("稍后", role: .cancel) {}
+        } message: {
+            Text("当前授权剩余时间不足 48 小时，到期后应用将无法使用。")
+        }
     }
 }
 
