@@ -1,17 +1,42 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //
 //  RootView.swift
-//  Facet root: Tools / Backups / About tabs, first-run welcome.
+//  首页：工具 / 备份两个标签，启动时校验卡密授权。
 //
 
 import SwiftUI
+import UIKit
+import Security
 
 struct RootView: View {
     @EnvironmentObject private var model: AppModel
-    @AppStorage("Facet.acceptedWelcome.v2") private var acceptedWelcome = false
+    @StateObject private var license = LicenseManager.shared
     @State private var tab = 0
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
+        Group {
+            switch license.status {
+            case .checking:
+                ProgressView()
+                    .controlSize(.large)
+            case .inactive:
+                ActivationView()
+            case .active:
+                mainTabs
+            }
+        }
+        .task { await license.start() }
+        .onChange(of: scenePhase) { phase in
+            guard phase == .active else { return }
+            Task { await license.refreshIfNeeded() }
+        }
+        .fullScreenCover(isPresented: $model.isRespringing) {
+            NeoSpringView()
+        }
+    }
+
+    private var mainTabs: some View {
         TabView(selection: $tab) {
             NavigationStack { ToolsView() }
                 .tabItem { Label(L("Tools"), systemImage: "square.grid.2x2") }
@@ -19,18 +44,10 @@ struct RootView: View {
             NavigationStack { BackupsView() }
                 .tabItem { Label(L("Backups"), systemImage: "clock.arrow.circlepath") }
                 .tag(1)
-            NavigationStack { AboutView() }
-                .tabItem { Label(L("About"), systemImage: "info.circle") }
-                .tag(2)
         }
         .tint(.blue)
+        .safeAreaInset(edge: .bottom) { LicenseFooter() }
         .task { await model.bootstrap() }
-        .sheet(isPresented: Binding(get: { !acceptedWelcome }, set: { _ in })) {
-            WelcomeView { acceptedWelcome = true }
-        }
-        .fullScreenCover(isPresented: $model.isRespringing) {
-            NeoSpringView()
-        }
     }
 }
 
@@ -43,5 +60,338 @@ struct BrandMark: View {
             .frame(width: size, height: size)
             .clipShape(RoundedRectangle(cornerRadius: size * 0.22, style: .continuous))
             .accessibilityHidden(true)
+    }
+}
+
+// MARK: - 授权状态条
+
+struct LicenseFooter: View {
+    @StateObject private var license = LicenseManager.shared
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            HStack(spacing: 10) {
+                Image(systemName: license.isExpiringSoon ? "exclamationmark.triangle.fill" : "checkmark.seal.fill")
+                    .foregroundStyle(license.isExpiringSoon ? Color.orange : Color.green)
+                Text(license.isPermanent ? "授权：永久有效"
+                     : (license.isExpiringSoon
+                        ? "授权剩余 \(license.remainingText(at: context.date))，即将到期，请续费"
+                        : "授权剩余 \(license.remainingText(at: context.date))"))
+                    .font(.caption)
+                    .foregroundStyle(license.isExpiringSoon ? Color.orange : Color.primary)
+                    .lineLimit(2)
+                Spacer(minLength: 6)
+                Button("购卡点我") { license.openShop() }
+                    .font(.caption.weight(.semibold))
+                    .buttonStyle(.borderless)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 9)
+            .background(.bar)
+        }
+    }
+}
+
+// MARK: - 激活页
+
+struct ActivationView: View {
+    @StateObject private var license = LicenseManager.shared
+    @State private var code = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                Spacer(minLength: 24)
+
+                BrandMark(size: 78)
+                    .padding(.bottom, 14)
+
+                Text(Brand.name)
+                    .font(.title2.bold())
+
+                Text("首次使用需要输入卡密激活")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .padding(.top, 6)
+                    .padding(.bottom, 26)
+
+                VStack(alignment: .leading, spacing: 10) {
+                    TextField("请输入卡密", text: $code)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .focused($focused)
+                        .submitLabel(.done)
+                        .onSubmit { submit() }
+                        .padding(14)
+                        .background(Color(uiColor: .secondarySystemGroupedBackground))
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .stroke(Color(uiColor: .separator), lineWidth: 0.5)
+                        )
+
+                    if let error = license.errorText {
+                        Text(error)
+                            .font(.footnote)
+                            .foregroundStyle(.red)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    Button(action: submit) {
+                        HStack {
+                            if license.busy { ProgressView().tint(.white) }
+                            Text(license.busy ? "激活中…" : "激活")
+                                .fontWeight(.semibold)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 13)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(license.busy || code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+                .padding(.horizontal, 24)
+
+                Spacer()
+
+                Button("购卡点我") { license.openShop() }
+                    .font(.subheadline.weight(.medium))
+                    .padding(.bottom, 28)
+            }
+            .navigationBarTitleDisplayMode(.inline)
+            .onAppear { focused = true }
+            .alert("提示", isPresented: Binding(
+                get: { license.message != nil && license.status == .inactive },
+                set: { if !$0 { license.message = nil } }
+            )) {
+                Button("知道了", role: .cancel) { license.message = nil }
+            } message: {
+                Text(license.message ?? "")
+            }
+        }
+    }
+
+    private func submit() {
+        let value = code.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty else { return }
+        focused = false
+        Task { await license.activate(value) }
+    }
+}
+
+// MARK: - 授权管理
+
+@MainActor
+final class LicenseManager: ObservableObject {
+    static let shared = LicenseManager()
+
+    enum Status { case checking, inactive, active }
+
+    @Published var status: Status = .checking
+    @Published var message: String?
+    @Published var errorText: String?
+    @Published var busy = false
+    @Published var expiresAt: Date?
+    @Published var planName: String = ""
+
+    private let baseURL = "https://api.gggggka.bond/license"
+    private let tokenKey = "license.token"
+    private let deviceKey = "license.device"
+    private let cacheKey = "license.expires"
+    private var lastVerifyAt = Date.distantPast
+
+    var isPermanent: Bool {
+        guard let date = expiresAt else { return false }
+        return date.timeIntervalSince1970 > 4_000_000_000
+    }
+
+    var isExpiringSoon: Bool {
+        guard !isPermanent, let date = expiresAt else { return false }
+        let left = date.timeIntervalSinceNow
+        return left > 0 && left <= 48 * 3600
+    }
+
+    var deviceID: String {
+        if let value = Keychain.get(deviceKey), !value.isEmpty { return value }
+        let value = UUID().uuidString
+        Keychain.set(value, key: deviceKey)
+        return value
+    }
+
+    func remainingText(at date: Date) -> String {
+        if isPermanent { return "永久" }
+        guard let expiry = expiresAt else { return "0 分" }
+        let seconds = Int(max(0, expiry.timeIntervalSince(date)))
+        if seconds <= 0 { return "0 分" }
+        let days = seconds / 86400
+        let hours = (seconds % 86400) / 3600
+        let minutes = (seconds % 3600) / 60
+        if days > 0 { return "\(days) 天 \(hours) 小时 \(minutes) 分" }
+        if hours > 0 { return "\(hours) 小时 \(minutes) 分" }
+        return "\(minutes) 分 \(seconds % 60) 秒"
+    }
+
+    func start() async {
+        guard let token = Keychain.get(tokenKey) else {
+            status = .inactive
+            return
+        }
+        await verify(token: token)
+    }
+
+    func refreshIfNeeded() async {
+        guard status == .active, let token = Keychain.get(tokenKey) else { return }
+        guard Date().timeIntervalSince(lastVerifyAt) > 300 else { return }
+        await verify(token: token)
+    }
+
+    func activate(_ raw: String) async {
+        let code = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !code.isEmpty else {
+            errorText = "请输入卡密"
+            return
+        }
+        busy = true
+        errorText = nil
+        defer { busy = false }
+
+        do {
+            let reply = try await post("/activate", [
+                "code": code,
+                "device_id": deviceID,
+                "device_name": UIDevice.current.name,
+                "app_version": Brand.version,
+            ])
+            if let ok = reply["ok"] as? Bool, ok {
+                if let token = reply["token"] as? String { Keychain.set(token, key: tokenKey) }
+                apply(reply)
+                lastVerifyAt = Date()
+                status = .active
+                message = nil
+            } else {
+                errorText = friendly(reply)
+            }
+        } catch {
+            errorText = "网络异常，请检查网络后重试"
+        }
+    }
+
+    private func verify(token: String) async {
+        do {
+            let reply = try await post("/verify", ["token": token, "device_id": deviceID])
+            if let ok = reply["ok"] as? Bool, ok {
+                apply(reply)
+                lastVerifyAt = Date()
+                status = .active
+                message = nil
+            } else {
+                let code = (reply["error"] as? String) ?? ""
+                if ["invalid_token", "revoked", "expired", "device_mismatch"].contains(code) {
+                    Keychain.del(tokenKey)
+                    expiresAt = nil
+                    status = .inactive
+                    message = (reply["message"] as? String) ?? "授权已失效，请重新激活"
+                } else {
+                    fallback()
+                }
+            }
+        } catch {
+            fallback()
+        }
+    }
+
+    private func fallback() {
+        if let cached = UserDefaults.standard.object(forKey: cacheKey) as? Double {
+            let expiry = Date(timeIntervalSince1970: cached)
+            if expiry > Date() {
+                expiresAt = expiry
+                status = .active
+                return
+            }
+        }
+        status = .inactive
+        message = "暂时无法连接服务器校验授权，请检查网络后重新激活"
+    }
+
+    private func apply(_ reply: [String: Any]) {
+        if let number = reply["expires_at"] as? NSNumber {
+            let date = Date(timeIntervalSince1970: number.doubleValue)
+            expiresAt = date
+            UserDefaults.standard.set(number.doubleValue, forKey: cacheKey)
+        }
+        if let plan = reply["plan"] as? String { planName = plan }
+    }
+
+    private func friendly(_ reply: [String: Any]) -> String {
+        let code = (reply["error"] as? String) ?? ""
+        switch code {
+        case "invalid_code": return "卡密不存在，请检查是否输错"
+        case "expired": return "该卡密在本设备上的有效期已结束，请续费"
+        case "bound_other_device": return "该卡密已绑定其他设备，换机请联系客服解绑"
+        case "rate_limited": return "尝试次数过多，请 10 分钟后再试"
+        case "not_sold": return "该卡密尚未售出，请先购买"
+        case "card_busy": return "该卡密正在下单占用，请稍后再试"
+        case "bad_request": return "卡密格式不正确，请重新输入"
+        default:
+            return (reply["message"] as? String) ?? "激活失败，请稍后重试"
+        }
+    }
+
+    private func post(_ path: String, _ body: [String: Any]) async throws -> [String: Any] {
+        guard let url = URL(string: baseURL + path) else { throw URLError(.badURL) }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 15
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let (data, _) = try await URLSession.shared.data(for: request)
+        let object = try JSONSerialization.jsonObject(with: data)
+        return (object as? [String: Any]) ?? [:]
+    }
+
+    func openShop() {
+        guard let url = URL(string: "https://gggggka.bond") else { return }
+        UIApplication.shared.open(url)
+    }
+}
+
+// MARK: - 钥匙串
+
+enum Keychain {
+    private static let service = "com.huami.facet.license"
+
+    static func set(_ value: String, key: String) {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: key,
+        ]
+        SecItemDelete(query as CFDictionary)
+        var item = query
+        item[kSecValueData as String] = Data(value.utf8)
+        SecItemAdd(item as CFDictionary, nil)
+    }
+
+    static func get(_ key: String) -> String? {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: key,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne,
+        ]
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+              let data = result as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    static func del(_ key: String) {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: key,
+        ]
+        SecItemDelete(query as CFDictionary)
     }
 }
