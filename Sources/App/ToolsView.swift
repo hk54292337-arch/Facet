@@ -52,6 +52,13 @@ struct ToolsView: View {
                             title: L("Call Recording Tones"),
                             detail: L("Silence the disclosure beeps"))
                 }
+                NavigationLink {
+                    BatteryCheckTool()
+                } label: {
+                    ToolRow(icon: "battery.100.bolt", tint: .green,
+                            title: "电池体检",
+                            detail: "真实容量、循环、内阻与历史趋势")
+                }
             }
 
             if FeatureGate.supported {
