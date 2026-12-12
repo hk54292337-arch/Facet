@@ -10,3 +10,7 @@ Facet incorporates ideas, protocols, or code adapted from the following open-sou
   - https://github.com/LinkPass888/AirBeep
 - **Nugget / GoldenNugget** — `leminlimez` / `GoldensHQ`, status bar override structure and preference key references.
   - https://github.com/leminlimez/Nugget
+- **worse_query** — Copyright (C) 2026 Taj C (`forcequit`), via Erosion / Erosion-CN (`jailbreakdotparty`, `Kianuni`), licensed under **GPL-3.0**.
+  Cross-container access and the PosterBoard wallpaper layout used by the lock screen wallpaper, keypad theme and lock screen footnote tools.
+  - https://github.com/jailbreakdotparty/Erosion
+  - https://github.com/Kianuni/Erosion-CN
