@@ -47,6 +47,7 @@ enum CrossContainer {
     /// failure can be diagnosed without a debugger.
     static private(set) var lastDiagnostic = ""
     static private(set) var lastGrantCode: Int64 = 0
+    private static var diagnosticsStarted = false
 
     /// App Groups present in the running signature.
     static var signedGroups: [String] {
@@ -158,8 +159,9 @@ enum CrossContainer {
         return nil
     }
 
-    /// App containers are listed by LaunchServices.
-    private static func appContainerPath(_ identifier: String) -> String? {
+    /// App containers are listed by LaunchServices. The path is metadata; the
+    /// sandbox extension still has to come from worse_query.
+    static func appContainerPath(_ identifier: String) -> String? {
         guard !identifier.hasPrefix("group."), !identifier.hasPrefix("systemgroup.") else { return nil }
         guard let cls: AnyObject = NSClassFromString("LSApplicationProxy"),
               let anyClass = cls as? AnyClass else { return nil }
@@ -170,6 +172,64 @@ enum CrossContainer {
         guard let proxy = fn(cls, selector, identifier as NSString) else { return nil }
         guard let url = proxy.value(forKey: "dataContainerURL") as? URL else { return nil }
         return url.path
+    }
+
+    /// One-shot dump of everything that matters for a failed connection:
+    /// signature groups, whether each group container opens, whether
+    /// worse_query works at all, and where each target container was found.
+    static func runDiagnosticsOnce() {
+        lock.lock()
+        let first = !diagnosticsStarted
+        diagnosticsStarted = true
+        lock.unlock()
+        guard first else { return }
+        Task.detached(priority: .utility) {
+            FacetLog.shared.append(diagnose())
+        }
+    }
+
+    static func diagnose() -> String {
+        var lines: [String] = []
+        let bundle = Bundle.main.bundleIdentifier ?? "?"
+        lines.append("[diag] bundle=\(bundle) " + Hotd0g.signingSummary())
+
+        let groups = signedGroups
+        lines.append("[diag] signedGroups=\(groups.count) [\(groups.joined(separator: ","))]")
+        for (index, group) in groups.enumerated() {
+            let url = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)
+            var listable = "no"
+            if let path = url?.path {
+                listable = ((try? FileManager.default.contentsOfDirectory(atPath: path)) != nil) ? "yes" : "no"
+            }
+            lines.append("[diag] g\(index) \(group) container=\(url?.path ?? "nil") listable=\(listable)")
+        }
+
+        if let group = groups.first,
+           let root = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)?.path {
+            let probe = root + "/Library/Caches/wq_probe"
+            let code = wq_grant(probe, group, false, true)
+            lines.append("[diag] wq(self,create)=\(code) group=\(group)")
+            if code >= 0 { wq_release(code) }
+        } else {
+            lines.append("[diag] wq(self,create)=skipped (no openable group)")
+        }
+
+        for target in ["com.apple.PosterBoard", "com.apple.mobilephone"] {
+            let viaQuery = cl_pathForIdentifier(target)
+            let viaLS = appContainerPath(target)
+            lines.append("[diag] \(target) query=\(viaQuery ?? "nil") (\(cl_lastDiagnostic())) ls=\(viaLS ?? "nil")")
+            if let path = viaQuery ?? viaLS {
+                let ok = grant(path)
+                lines.append("[diag] grant(\(path))=\(ok) code=\(lastGrantCode)")
+            }
+        }
+
+        for probe in ["/private/var/mobile/Library", "/private/var/mobile/Library/ConfigurationProfiles"] {
+            let exists = FileManager.default.fileExists(atPath: probe)
+            let hot = (try? Hotd0g.grant(probe)) != nil
+            lines.append("[diag] hotd0g(\(probe)) exists=\(exists) granted=\(hot) readable=\(canRead(probe))")
+        }
+        return lines.joined(separator: "\n")
     }
 
     /// Writes a file in place. Foundation's atomic temp-file-and-rename is not
