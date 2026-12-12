@@ -47,7 +47,6 @@ enum CrossContainer {
     /// Blocking: call from a background task. Handles are kept for the life of
     /// the process, so a granted path stays accessible.
     static func grant(_ path: String, create: Bool = false) -> Bool {
-        // `access()` ignores the sandbox, so readability is tested with a real open or listing.
         if granted.contains(path) { return true }
         if canRead(path) {
             remember(path)
@@ -80,9 +79,9 @@ enum CrossContainer {
     }
 
     private static func canRead(_ path: String) -> Bool {
-        var info = stat()
-        guard lstat(path, &info) == 0 else { return false }
-        if (info.st_mode & S_IFMT) == S_IFDIR {
+        var isDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: path, isDirectory: &isDir) else { return false }
+        if isDir.boolValue {
             return (try? FileManager.default.contentsOfDirectory(atPath: path)) != nil
         }
         let fd = open(path, O_RDONLY)
