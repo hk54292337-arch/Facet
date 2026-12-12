@@ -54,6 +54,36 @@ struct ToolsView: View {
                 }
             }
 
+            if FeatureGate.supported {
+                Section {
+                    NavigationLink {
+                        LockWallpaperTool()
+                    } label: {
+                        ToolRow(icon: "photo.on.rectangle.angled", tint: .cyan,
+                                title: "自定义锁屏壁纸",
+                                detail: "导入 .tendies 壁纸包并应用")
+                    }
+                    NavigationLink {
+                        KeypadThemeTool()
+                    } label: {
+                        ToolRow(icon: "circle.grid.3x3", tint: .mint,
+                                title: "拨号键盘美化",
+                                detail: "导入 .passthm 主题包")
+                    }
+                    NavigationLink {
+                        LockFootnoteTool()
+                    } label: {
+                        ToolRow(icon: "character.textbox", tint: .brown,
+                                title: "锁屏底部签名文字",
+                                detail: "在锁屏底部显示自定义文字")
+                    }
+                } header: {
+                    Text("个性化")
+                } footer: {
+                    Text(FeatureGate.warning)
+                }
+            }
+
             Section {
                 Button {
                     model.respring()
