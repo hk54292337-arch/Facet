@@ -23,8 +23,11 @@ targets:
       - path: Sources
         excludes:
           - "ShareExtension/**"
+          - Widgets/**
     dependencies:
       - target: FacetShare
+        embed: true
+      - target: FacetWidgets
         embed: true
     settings:
       base:
@@ -58,9 +61,36 @@ targets:
         GENERATE_INFOPLIST_FILE: NO
         SKIP_INSTALL: YES
 
+  FacetWidgets:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "18.0"
+    sources:
+      - path: Sources/Widgets/FacetWidgets.swift
+      - path: Sources/Access/Hotd0gShim.m
+      - path: Sources/Core/Hotd0g.swift
+      - path: Sources/Core/BadgeStore.swift
+      - path: Sources/App/BadgeIntents.swift
+      - path: Sources/Widgets/Resources
+    settings:
+      base:
+        PRODUCT_NAME: FacetWidgets
+        PRODUCT_BUNDLE_IDENTIFIER: com.huami.facet.Widgets
+        INFOPLIST_FILE: Sources/Widgets/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Sources/Widgets/FacetWidgets.entitlements
+        SWIFT_OBJC_BRIDGING_HEADER: Sources/Widgets/WidgetBridge.h
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: WIDGET_EXTENSION
+        CODE_SIGNING_ALLOWED: NO
+        CODE_SIGNING_REQUIRED: NO
+        CODE_SIGN_IDENTITY: ""
+        GENERATE_INFOPLIST_FILE: NO
+        SKIP_INSTALL: YES
+        OTHER_LDFLAGS: "-Wl,-no_compact_unwind"
+
 schemes:
   Facet:
     build:
       targets:
         Facet: all
         FacetShare: all
+        FacetWidgets: all
