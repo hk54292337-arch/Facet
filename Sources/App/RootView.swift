@@ -94,7 +94,9 @@ struct RootView: View {
             .overlay(alignment: .bottom) { trialBar }
             .task { await model.bootstrap() }
         }
-        .sheet(isPresented: $showTip) { TipView() }
+        .sheet(isPresented: $showTip) {
+            TipView()
+        }
     }
 
     /// 顶端的打赏入口。
@@ -108,7 +110,8 @@ struct RootView: View {
                     .foregroundStyle(.orange)
                 VStack(alignment: .leading, spacing: 1) {
                     Text("打赏作者辛苦了")
-                        .font(.footnote.weight(.semibold))
+                        .font(.footnote)
+                        .fontWeight(.semibold)
                         .foregroundStyle(.primary)
                     Text("1元矿泉水 · 3元百岁山 · 5元娃哈哈")
                         .font(.caption2)
@@ -116,16 +119,13 @@ struct RootView: View {
                 }
                 Spacer(minLength: 6)
                 Image(systemName: "chevron.right")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.tertiary)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
             .frame(maxWidth: .infinity)
             .background(.thinMaterial)
-            .overlay(alignment: .bottom) {
-                Divider()
-            }
         }
         .buttonStyle(.plain)
     }
@@ -136,22 +136,33 @@ struct RootView: View {
 struct TipView: View {
     @Environment(\.dismiss) private var dismiss
 
-    /// 微信收款码里编码的内容，直接用系统生成二维码，不依赖任何网络图片。
+    /// 微信个人收款码里编码的内容，直接用系统生成二维码，不依赖任何网络图片。
     private static let payload = "wxp://f2f0zN7DpVFCEMOiu0oIvyd3IbtbONEnDdKLB_THhw1h89E"
 
-    struct Tier: Identifiable {
-        let id: String
-        let amount: String
-        let name: String
-    }
-
-    private static let tiers = [
-        Tier(id: "1", amount: "1元", name: "矿泉水"),
-        Tier(id: "3", amount: "3元", name: "百岁山"),
-        Tier(id: "5", amount: "5元", name: "娃哈哈"),
+    private static let tierLabels: [(String, String)] = [
+        ("1元", "矿泉水"),
+        ("3元", "百岁山"),
+        ("5元", "娃哈哈"),
     ]
 
-    private var qrImage: UIImage? {
+    @State private var picked = 0
+
+    private var pickedAmount: String {
+        guard picked >= 0, picked < TipView.tierLabels.count else { return "" }
+        return TipView.tierLabels[picked].0
+    }
+
+    private var hintText: String {
+        "在微信里付款 " + pickedAmount + " 即可（扫一扫 → 相册 → 选截图）"
+    }
+
+    private func openWeChat() {
+        if let url = URL(string: "weixin://"), UIApplication.shared.canOpenURL(url) {
+            UIApplication.shared.open(url)
+        }
+    }
+
+    private func makeQRCode() -> UIImage? {
         guard let filter = CIFilter(name: "CIQRCodeGenerator") else { return nil }
         filter.setValue(Data(TipView.payload.utf8), forKey: "inputMessage")
         filter.setValue("M", forKey: "inputCorrectionLevel")
@@ -164,58 +175,81 @@ struct TipView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 16) {
-                    VStack(spacing: 4) {
-                        Text("打赏作者辛苦了")
-                            .font(.title3.bold())
-                        Text("请作者喝口水，多少都是心意")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
+                VStack(spacing: 15) {
+                    Text("打赏作者辛苦了")
+                        .font(.title3)
+                        .fontWeight(.bold)
+                    Text("请作者喝口水，多少都是心意")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
 
                     HStack(spacing: 10) {
-                        ForEach(TipView.tiers) { tier in
-                            VStack(spacing: 2) {
-                                Text(tier.amount)
-                                    .font(.headline)
-                                Text(tier.name)
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
+                        ForEach(0..<TipView.tierLabels.count, id: \.self) { index in
+                            Button {
+                                picked = index
+                                openWeChat()
+                            } label: {
+                                VStack(spacing: 2) {
+                                    Text(TipView.tierLabels[index].0)
+                                        .font(.headline)
+                                    Text(TipView.tierLabels[index].1)
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 10)
+                                .background(Color(uiColor: .secondarySystemGroupedBackground))
+                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        .strokeBorder(picked == index ? Color.orange : Color.clear, lineWidth: 2)
+                                )
                             }
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 10)
-                            .background(Color(uiColor: .secondarySystemGroupedBackground),
-                                        in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .buttonStyle(.plain)
                         }
                     }
 
-                    if let image = qrImage {
+                    if let image = makeQRCode() {
                         Image(uiImage: image)
                             .interpolation(.none)
                             .resizable()
                             .scaledToFit()
-                            .frame(maxWidth: 260)
+                            .frame(maxWidth: 250)
                             .padding(14)
-                            .background(Color.white, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                            .background(Color.white)
+                            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                     }
 
-                    Text("截屏后：微信 → 扫一扫 → 相册，选这张截图即可")
+                    Text(hintText)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    Button {
+                        openWeChat()
+                    } label: {
+                        Text("打开微信去付款")
+                            .fontWeight(.semibold)
+                            .frame(maxWidth: 250)
+                            .padding(.vertical, 11)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Color(red: 0.02, green: 0.70, blue: 0.20))
 
                     Text("纯属自愿支持，不打赏也能正常使用全部功能")
                         .font(.caption2)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
                 }
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 20)
-                .padding(.vertical, 18)
+                .padding(.vertical, 16)
             }
             .navigationTitle("打赏作者")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .navigationBarTrailing) {
                     Button("完成") { dismiss() }
                 }
             }
@@ -449,7 +483,7 @@ final class LicenseManager: ObservableObject {
         await verify(token: token)
     }
 
-    /// 免卡密版由 RootView 直接放行，这里保留给付费构建用。
+    /// 免卡密版由 start() 直接放行，这里保留给付费构建用。
     private var isFreeEdition: Bool {
         Bundle.main.url(forResource: "FreeEdition", withExtension: "txt") != nil
     }
