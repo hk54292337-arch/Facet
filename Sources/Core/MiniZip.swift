@@ -64,8 +64,12 @@ enum MiniZip {
             if name.hasPrefix("/") || escaped || parts.contains("..") {
                 throw MiniZipError.traversal(name)
             }
-            if parts.isEmpty || parts.contains("__MACOSX") || parts.last?.hasPrefix(".") == true
-                || parts.contains(where: { $0.hasPrefix("._") }) {
+            // Hidden files matter: a descriptor stores part of its state in
+            // ".com.apple.posterkit.provider.contents.configurableOptions.plist".
+            // Only macOS junk is dropped.
+            let junk = parts.contains("__MACOSX") || name.hasSuffix(".DS_Store")
+                || parts.contains(where: { $0.hasPrefix("._") })
+            if parts.isEmpty || junk {
                 continue
             }
 
