@@ -21,7 +21,7 @@ jobs:
       - name: check
         run: |
           grep -q "static let facetShowTip" Sources/App/RootView.swift || { echo "notification missing"; exit 1; }
-          grep -q "facetShowTip\u200b)) { _ in" Sources/App/RootView.swift || { echo "onReceive missing"; exit 1; }
+          grep -q "publisher(for: .facetShowTip)" Sources/App/RootView.swift || { echo "onReceive missing"; exit 1; }
           grep -q "^    var isFreeEdition" Sources/App/RootView.swift || { echo "isFreeEdition not internal"; exit 1; }
           echo checked
 
