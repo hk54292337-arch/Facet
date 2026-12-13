@@ -1,0 +1,94 @@
+name: autopatch2
+
+on:
+  push:
+    paths:
+      - .github/notes2.txt
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: apply
+        run: |
+          python3 - <<'PY'
+          path = 'Sources/App/RootView.swift'
+          src = open(path, encoding='utf-8').read()
+
+          # 1) 点档位不再存图
+          old = '                                picked = index\n                                saveTipImage()\n'
+          assert src.count(old) == 1, 'tier save anchor'
+          src = src.replace(old, '                                picked = index\n', 1)
+
+          # 2) 增加只存一次的标记
+          old = '    @State private var picked = 0\n'
+          assert src.count(old) == 1, 'picked state anchor'
+          new = old + '    @State private var savedOnce = UserDefaults.standard.bool(forKey: "tip.saved")\n'
+          src = src.replace(old, new, 1)
+
+          # 3) 打开微信时才存图，且同一次只存一张
+          old = '                    Button {\n                        openWeChat()\n                    } label: {\n'
+          assert src.count(old) == 1, 'open wechat button anchor'
+          new = ('                    Button {\n'
+                 '                        if !savedOnce {\n'
+                 '                            saveTipImage()\n'
+                 '                            savedOnce = true\n'
+                 '                            UserDefaults.standard.set(true, forKey: "tip.saved")\n'
+                 '                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { openWeChat() }\n'
+                 '                        } else {\n'
+                 '                            openWeChat()\n'
+                 '                        }\n'
+                 '                    } label: {\n')
+          src = src.replace(old, new, 1)
+
+          # 4) 说明文案改成“点按钮时存入相册”
+          old = '点档位会自动把这张码存到相册，首次会弹照片权限，点允许即可'
+          assert src.count(old) == 1, 'explain text anchor'
+          src = src.replace(old, '点下面按钮时会把这张码存到相册（只存一张），首次会弹照片权限，点允许即可', 1)
+
+          old = '"已选中 " + pickedAmount + "：点下方按钮开扫一扫 → 相册 → 选最近一张"'
+          assert src.count(old) == 1, 'hint anchor'
+          src = src.replace(old, '"已选中 " + pickedAmount + "：点下面按钮 → 微信扫一扫 → 相册 → 选最近一张"', 1)
+
+          # 5) 需要时手动重存
+          old = '                    .tint(Color(red: 0.02, green: 0.70, blue: 0.20))\n\n                    Text("纯属自愿支持'
+          assert src.count(old) == 1, 'tint anchor'
+          new = ('                    .tint(Color(red: 0.02, green: 0.70, blue: 0.20))\n'
+                 '\n'
+                 '                    Button {\n'
+                 '                        saveTipImage()\n'
+                 '                    } label: {\n'
+                 '                        Text("再存一次图片到相册")\n'
+                 '                            .font(.caption2)\n'
+                 '                            .foregroundStyle(.secondary)\n'
+                 '                    }\n'
+                 '                    .buttonStyle(.plain)\n'
+                 '\n'
+                 '                    Text("纯属自愿支持')
+          src = src.replace(old, new, 1)
+
+          open(path, 'w', encoding='utf-8').write(src)
+          assert src.count('{') == src.count('}'), 'unbalanced'
+          print('patched tip save flow')
+          PY
+
+      - name: check
+        run: |
+          grep -q "saveTipImage()" Sources/App/RootView.swift
+          grep -q "savedOnce" Sources/App/RootView.swift
+          python3 -c "s=open('Sources/App/RootView.swift').read(); assert s.count('saveTipImage()')==3, s.count('saveTipImage()')"
+          echo checked
+
+      - name: commit
+        run: |
+          git config user.email "ci@local"
+          git config user.name "ci"
+          git add -A
+          git commit -m "[auto] save tip image only when opening wechat, once" || exit 0
+          git push
