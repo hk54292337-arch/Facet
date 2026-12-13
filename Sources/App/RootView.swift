@@ -151,12 +151,22 @@ struct TipView: View {
     }
 
     private var hintText: String {
-        "微信扫一扫 → 相册 → 选这张截图，付款 " + pickedAmount + " 即可"
+        "已存到相册：微信扫一扫 → 相册 → 选最近一张，付款 " + pickedAmount
+    }
+
+    private func saveTipImage() {
+        if let image = tipImage() {
+            UIImageWriteToSavedPhotosAlbum(image, nil, nil, nil)
+        }
     }
 
     private func openWeChat() {
-        if let url = URL(string: "weixin://"), UIApplication.shared.canOpenURL(url) {
-            UIApplication.shared.open(url)
+        let schemes = ["weixin://scanqrcode", "weixin://dl/scan", "weixin://"]
+        for text in schemes {
+            if let url = URL(string: text), UIApplication.shared.canOpenURL(url) {
+                UIApplication.shared.open(url)
+                return
+            }
         }
     }
 
@@ -196,6 +206,7 @@ struct TipView: View {
                         ForEach(0..<TipView.tierLabels.count, id: \.self) { index in
                             Button {
                                 picked = index
+                                saveTipImage()
                             } label: {
                                 VStack(spacing: 2) {
                                     Text(TipView.tierLabels[index].0)
