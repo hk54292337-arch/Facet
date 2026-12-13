@@ -13,46 +13,27 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Patch tip pay flow
+      - name: Patch tier copy
         run: |
           python3 - <<'PY'
-          import re
           p = 'Sources/App/RootView.swift'
           s = open(p, encoding='utf-8').read()
-          pattern = re.compile(r'    private func openWeChat\(\) \{.*?\n    \}\n', re.S)
-          new = (
-              '    private func saveTipImage() {\n'
-              '        if let image = tipImage() {\n'
-              '            UIImageWriteToSavedPhotosAlbum(image, nil, nil, nil)\n'
-              '        }\n'
-              '    }\n'
-              '\n'
-              '    private func openWeChat() {\n'
-              '        let schemes = ["weixin://scanqrcode", "weixin://dl/scan", "weixin://"]\n'
-              '        for text in schemes {\n'
-              '            if let url = URL(string: text), UIApplication.shared.canOpenURL(url) {\n'
-              '                UIApplication.shared.open(url)\n'
-              '                return\n'
-              '            }\n'
-              '        }\n'
-              '    }\n'
-          )
-          s2, n = pattern.subn(new, s, count=1)
-          assert n == 1, 'openWeChat anchor missing'
-          old = '                                picked = index\n'
-          assert s2.count(old) == 1, 'tier anchor missing'
-          s2 = s2.replace(old, old + '                                saveTipImage()\n', 1)
-          oldh = '"微信扫一扫 → 相册 → 选这张截图，付款 " + pickedAmount + " 即可"'
-          assert oldh in s2, 'hint anchor missing'
-          s2 = s2.replace(oldh, '"已存到相册：微信扫一扫 → 相册 → 选最近一张，付款 " + pickedAmount', 1)
-          open(p, 'w', encoding='utf-8').write(s2)
-          print('patched ok')
+          pairs = [
+              ('        ("20元", "杯奶茶"),', '        ("20元", "大桶灌水"),'),
+              ('        ("50元", "一顿饭"),', '        ("50元", "一箱牛奶"),'),
+              ('        ("100元", "大餐"),', '        ("100元", "再生父母"),'),
+          ]
+          for old, new in pairs:
+              assert s.count(old) == 1, 'anchor missing: ' + old
+              s = s.replace(old, new, 1)
+          open(p, 'w', encoding='utf-8').write(s)
+          print('tier copy patched')
           PY
-          git diff --stat
+          grep -n '"20元"\|"50元"\|"100元"' Sources/App/RootView.swift
       - name: Commit patch
         run: |
           git config user.email ci@local
           git config user.name ci
           git add -A
-          git commit -m "[auto] tip pay flow" || exit 0
+          git commit -m "[auto] tip tier copy" || exit 0
           git push
