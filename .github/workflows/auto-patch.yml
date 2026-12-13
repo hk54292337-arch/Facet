@@ -13,52 +13,170 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Patch widget target and respring bridge
+      - name: Add in-app update center
         run: |
+          cat > Sources/App/UpdateCenter.swift <<'SWIFT'
+          import Foundation
+          import SwiftUI
+          import UIKit
+
+          struct UpdateInfo: Codable, Identifiable {
+              var id: String { version }
+              let version: String
+              var notes: String?
+              var url: String?
+              var force: Bool?
+          }
+
+          @MainActor
+          final class UpdateCenter: ObservableObject {
+              static let shared = UpdateCenter()
+              static let feedURL = "https://gggggka.bond/app/update.json"
+
+              @Published var latest: UpdateInfo?
+              @Published var showSheet = false
+
+              var currentVersion: String {
+                  (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0"
+              }
+
+              var hasUpdate: Bool {
+                  guard let info = latest else { return false }
+                  guard UpdateCenter.isNewer(info.version, than: currentVersion) else { return false }
+                  return UserDefaults.standard.string(forKey: "update.dismissed") != info.version
+              }
+
+              func dismiss() {
+                  if let v = latest?.version {
+                      UserDefaults.standard.set(v, forKey: "update.dismissed")
+                  }
+                  showSheet = false
+              }
+
+              func check() async {
+                  guard let url = URL(string: UpdateCenter.feedURL) else { return }
+                  var request = URLRequest(url: url)
+                  request.timeoutInterval = 10
+                  request.cachePolicy = .reloadIgnoringLocalCacheData
+                  do {
+                      let (data, _) = try await URLSession.shared.data(for: request)
+                      latest = try JSONDecoder().decode(UpdateInfo.self, from: data)
+                  } catch {
+                  }
+              }
+
+              static func isNewer(_ a: String, than b: String) -> Bool {
+                  let x = a.split(separator: ".").map { Int($0) ?? 0 }
+                  let y = b.split(separator: ".").map { Int($0) ?? 0 }
+                  let n = max(x.count, y.count)
+                  var i = 0
+                  while i < n {
+                      let l = i < x.count ? x[i] : 0
+                      let r = i < y.count ? y[i] : 0
+                      if l != r { return l > r }
+                      i += 1
+                  }
+                  return false
+              }
+          }
+
+          struct UpdateBanner: View {
+              @StateObject private var updates = UpdateCenter.shared
+
+              var body: some View {
+                  Group {
+                      if updates.hasUpdate {
+                          Button {
+                              updates.showSheet = true
+                          } label: {
+                              HStack(spacing: 8) {
+                                  Image(systemName: "arrow.down.circle.fill")
+                                  Text("发现新版本 " + (updates.latest?.version ?? ""))
+                                      .font(.footnote.weight(.semibold))
+                                  Spacer(minLength: 6)
+                                  Text("查看")
+                                      .font(.caption2)
+                              }
+                              .foregroundStyle(.white)
+                              .padding(.horizontal, 14)
+                              .padding(.vertical, 7)
+                              .frame(maxWidth: .infinity)
+                              .background(Color.blue)
+                          }
+                          .buttonStyle(.plain)
+                      }
+                  }
+                  .task { await updates.check() }
+                  .sheet(isPresented: $updates.showSheet) { UpdateSheet() }
+              }
+          }
+
+          struct UpdateSheet: View {
+              @Environment(\.dismiss) private var dismiss
+              @StateObject private var updates = UpdateCenter.shared
+
+              var body: some View {
+                  NavigationStack {
+                      ScrollView {
+                          VStack(alignment: .leading, spacing: 14) {
+                              Text("新版本 " + (updates.latest?.version ?? ""))
+                                  .font(.title3.weight(.bold))
+                              Text(updates.latest?.notes ?? "修复若干问题，建议更新。")
+                                  .font(.subheadline)
+                                  .foregroundStyle(.secondary)
+                                  .fixedSize(horizontal: false, vertical: true)
+
+                              if let text = updates.latest?.url, let url = URL(string: text) {
+                                  Button {
+                                      UIApplication.shared.open(url)
+                                  } label: {
+                                      Text("去下载")
+                                          .fontWeight(.semibold)
+                                          .frame(maxWidth: .infinity)
+                                          .padding(.vertical, 12)
+                                  }
+                                  .buttonStyle(.borderedProminent)
+
+                                  Button {
+                                      UIPasteboard.general.string = text
+                                  } label: {
+                                      Text("复制下载链接")
+                                          .frame(maxWidth: .infinity)
+                                          .padding(.vertical, 10)
+                                  }
+                                  .buttonStyle(.bordered)
+                              }
+                          }
+                          .padding(20)
+                      }
+                      .navigationTitle("应用更新")
+                      .navigationBarTitleDisplayMode(.inline)
+                      .toolbar {
+                          ToolbarItem(placement: .navigationBarTrailing) {
+                              Button("稍后") {
+                                  updates.dismiss()
+                                  dismiss()
+                              }
+                          }
+                      }
+                  }
+              }
+          }
+          SWIFT
           python3 - <<'PY'
-          p = 'project.yml'
+          p = 'Sources/App/RootView.swift'
           s = open(p, encoding='utf-8').read()
-
-          old = '        excludes:\n          - "ShareExtension/**"\n'
-          assert s.count(old) == 1, 'excludes anchor'
-          s = s.replace(old, old + '          - Widgets/**\n', 1)
-
-          old = '      - target: FacetShare\n        embed: true\n'
-          assert s.count(old) == 1, 'deps anchor'
-          s = s.replace(old, old + '      - target: FacetWidgets\n        embed: true\n', 1)
-
-          widget = '  FacetWidgets:\n    type: app-extension\n    platform: iOS\n    deploymentTarget: "18.0"\n    sources:\n      - path: Sources/Widgets/FacetWidgets.swift\n      - path: Sources/Access/Hotd0gShim.m\n      - path: Sources/Core/Hotd0g.swift\n      - path: Sources/Core/BadgeStore.swift\n      - path: Sources/App/BadgeIntents.swift\n      - path: Sources/Widgets/Resources\n    settings:\n      base:\n        PRODUCT_NAME: FacetWidgets\n        PRODUCT_BUNDLE_IDENTIFIER: com.huami.facet.Widgets\n        INFOPLIST_FILE: Sources/Widgets/Info.plist\n        CODE_SIGN_ENTITLEMENTS: Sources/Widgets/FacetWidgets.entitlements\n        SWIFT_OBJC_BRIDGING_HEADER: Sources/Widgets/WidgetBridge.h\n        SWIFT_ACTIVE_COMPILATION_CONDITIONS: WIDGET_EXTENSION\n        CODE_SIGNING_ALLOWED: NO\n        CODE_SIGNING_REQUIRED: NO\n        CODE_SIGN_IDENTITY: ""\n        GENERATE_INFOPLIST_FILE: NO\n        SKIP_INSTALL: YES\n        OTHER_LDFLAGS: "-Wl,-no_compact_unwind"\n\n'
-          old = 'schemes:\n  Facet:'
-          assert s.count(old) == 1, 'schemes anchor'
-          s = s.replace(old, widget + old, 1)
-
-          old = '        FacetShare: all\n'
-          assert s.count(old) == 1, 'scheme targets anchor'
-          s = s.replace(old, old + '        FacetWidgets: all\n', 1)
+          old = '.safeAreaInset(edge: .top, spacing: 0) { tipBar }'
+          assert s.count(old) == 1, 'safeAreaInset anchor'
+          s = s.replace(old, '.safeAreaInset(edge: .top, spacing: 0) { VStack(spacing: 0) { UpdateBanner(); tipBar } }', 1)
           open(p, 'w', encoding='utf-8').write(s)
-
-          rp = 'Sources/App/RootView.swift'
-          r = open(rp, encoding='utf-8').read()
-          anchor = '        .fullScreenCover(isPresented: $model.isRespringing) {\n            NeoSpringView()\n        }\n'
-          assert r.count(anchor) == 1, 'fullScreenCover anchor'
-          add = ('        .onAppear {\n'
-                 '            if RespringBridge.consumePending() {\n'
-                 '                model.respring()\n'
-                 '            }\n'
-                 '        }\n'
-                 '        .onReceive(NotificationCenter.default.publisher(for: .facetTriggerRespring)) { _ in\n'
-                 '            _ = RespringBridge.consumePending()\n'
-                 '            model.respring()\n'
-                 '        }\n')
-          r = r.replace(anchor, anchor + add, 1)
-          open(rp, 'w', encoding='utf-8').write(r)
-          print('widget target + respring bridge patched')
+          print('update banner wired')
           PY
-          grep -n 'FacetWidgets' project.yml | head -8
+          grep -c 'UpdateBanner' Sources/App/RootView.swift
       - name: Commit patch
         run: |
           git config user.email ci@local
           git config user.name ci
           git add -A
-          git commit -m "[auto] upstream 0.1.9 widget target" || exit 0
+          git commit -m "[auto] in-app update center" || exit 0
           git push
