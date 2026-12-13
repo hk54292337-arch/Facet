@@ -154,7 +154,7 @@ struct TipView: View {
     }
 
     private var hintText: String {
-        "赞赏码已存到相册：微信扫一扫 → 相册 → 选最近一张，付款 " + pickedAmount
+        "已选中 " + pickedAmount + "：点下方按钮开扫一扫 → 相册 → 选最近一张"
     }
 
     private func openWeChat() {
@@ -244,6 +244,12 @@ struct TipView: View {
 
                     Text(hintText)
                         .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    Text("点档位会自动把这张码存到相册，首次会弹照片权限，点允许即可")
+                        .font(.caption2)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
