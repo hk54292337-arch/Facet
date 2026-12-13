@@ -294,6 +294,13 @@ final class LicenseManager: ObservableObject {
     }
 
     func start() async {
+        // 免卡密版本：安装包里带 FreeEdition.txt 时直接放行。
+        if Bundle.main.url(forResource: "FreeEdition", withExtension: "txt") != nil {
+            expiresAt = Date(timeIntervalSince1970: 4_100_000_000)
+            planName = "免费版"
+            status = .active
+            return
+        }
         guard let token = Keychain.get(tokenKey) else {
             if TrialGate.shared.begin() {
                 planName = "免费体验"
