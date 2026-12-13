@@ -1,0 +1,34 @@
+name: autopatch
+
+on:
+  push:
+    paths:
+      - .github/notes.txt
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: apply
+        run: python3 ci/patch_tip.py
+
+      - name: check
+        run: |
+          grep -q "static let facetShowTip" Sources/App/RootView.swift || { echo "notification missing"; exit 1; }
+          grep -q "facetShowTip\u200b)) { _ in" Sources/App/RootView.swift || { echo "onReceive missing"; exit 1; }
+          grep -q "^    var isFreeEdition" Sources/App/RootView.swift || { echo "isFreeEdition not internal"; exit 1; }
+          echo checked
+
+      - name: commit
+        run: |
+          git config user.email "ci@local"
+          git config user.name "ci"
+          git add -A
+          git commit -m "[auto] reward entry in tools list; isFreeEdition internal" || exit 0
+          git push
