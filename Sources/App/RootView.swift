@@ -1,19 +1,26 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //
 //  RootView.swift
-//  首页：工具 / 备份两个标签，启动时校验卡密授权。
+//  首页：顶部打赏入口 + 工具列表，启动时校验授权（免卡密版直接放行）。
 //
 
 import SwiftUI
 import UIKit
 import Security
 import CryptoKit
+import CoreImage
 
 struct RootView: View {
     @EnvironmentObject private var model: AppModel
     @StateObject private var license = LicenseManager.shared
     @State private var tab = 0
+    @State private var showTip = false
     @Environment(\.scenePhase) private var scenePhase
+
+    /// 安装包里带 FreeEdition.txt 时即为免卡密版。
+    private var isFreeEdition: Bool {
+        Bundle.main.url(forResource: "FreeEdition", withExtension: "txt") != nil
+    }
 
     var body: some View {
         Group {
@@ -73,17 +80,146 @@ struct RootView: View {
     }
 
     private var mainTabs: some View {
-        TabView(selection: $tab) {
-            NavigationStack { ToolsView() }
-                .tabItem { Label(L("Tools"), systemImage: "square.grid.2x2") }
-                .tag(0)
-            NavigationStack { BackupsView() }
-                .tabItem { Label(L("Backups"), systemImage: "clock.arrow.circlepath") }
-                .tag(1)
+        VStack(spacing: 0) {
+            tipBar
+            TabView(selection: $tab) {
+                NavigationStack { ToolsView() }
+                    .tabItem { Label(L("Tools"), systemImage: "square.grid.2x2") }
+                    .tag(0)
+                NavigationStack { BackupsView() }
+                    .tabItem { Label(L("Backups"), systemImage: "clock.arrow.circlepath") }
+                    .tag(1)
+            }
+            .tint(.blue)
+            .overlay(alignment: .bottom) { trialBar }
+            .task { await model.bootstrap() }
         }
-        .tint(.blue)
-        .overlay(alignment: .bottom) { trialBar }
-        .task { await model.bootstrap() }
+        .sheet(isPresented: $showTip) { TipView() }
+    }
+
+    /// 顶端的打赏入口。
+    private var tipBar: some View {
+        Button {
+            showTip = true
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "cup.and.saucer.fill")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.orange)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("打赏作者辛苦了")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.primary)
+                    Text("1元矿泉水 · 3元百岁山 · 5元娃哈哈")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 6)
+                Image(systemName: "chevron.right")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity)
+            .background(.thinMaterial)
+            .overlay(alignment: .bottom) {
+                Divider()
+            }
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+// MARK: - 打赏
+
+struct TipView: View {
+    @Environment(\.dismiss) private var dismiss
+
+    /// 微信收款码里编码的内容，直接用系统生成二维码，不依赖任何网络图片。
+    private static let payload = "wxp://f2f0zN7DpVFCEMOiu0oIvyd3IbtbONEnDdKLB_THhw1h89E"
+
+    struct Tier: Identifiable {
+        let id: String
+        let amount: String
+        let name: String
+    }
+
+    private static let tiers = [
+        Tier(id: "1", amount: "1元", name: "矿泉水"),
+        Tier(id: "3", amount: "3元", name: "百岁山"),
+        Tier(id: "5", amount: "5元", name: "娃哈哈"),
+    ]
+
+    private var qrImage: UIImage? {
+        guard let filter = CIFilter(name: "CIQRCodeGenerator") else { return nil }
+        filter.setValue(Data(TipView.payload.utf8), forKey: "inputMessage")
+        filter.setValue("M", forKey: "inputCorrectionLevel")
+        guard let output = filter.outputImage else { return nil }
+        let scaled = output.transformed(by: CGAffineTransform(scaleX: 10, y: 10))
+        guard let cg = CIContext().createCGImage(scaled, from: scaled.extent) else { return nil }
+        return UIImage(cgImage: cg)
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 16) {
+                    VStack(spacing: 4) {
+                        Text("打赏作者辛苦了")
+                            .font(.title3.bold())
+                        Text("请作者喝口水，多少都是心意")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    HStack(spacing: 10) {
+                        ForEach(TipView.tiers) { tier in
+                            VStack(spacing: 2) {
+                                Text(tier.amount)
+                                    .font(.headline)
+                                Text(tier.name)
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 10)
+                            .background(Color(uiColor: .secondarySystemGroupedBackground),
+                                        in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        }
+                    }
+
+                    if let image = qrImage {
+                        Image(uiImage: image)
+                            .interpolation(.none)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(maxWidth: 260)
+                            .padding(14)
+                            .background(Color.white, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    }
+
+                    Text("截屏后：微信 → 扫一扫 → 相册，选这张截图即可")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+
+                    Text("纯属自愿支持，不打赏也能正常使用全部功能")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                }
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 18)
+            }
+            .navigationTitle("打赏作者")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("完成") { dismiss() }
+                }
+            }
+        }
     }
 }
 
@@ -295,7 +431,7 @@ final class LicenseManager: ObservableObject {
 
     func start() async {
         // 免卡密版本：安装包里带 FreeEdition.txt 时直接放行。
-        if Bundle.main.url(forResource: "FreeEdition", withExtension: "txt") != nil {
+        if isFreeEdition {
             expiresAt = Date(timeIntervalSince1970: 4_100_000_000)
             planName = "免费版"
             status = .active
@@ -311,6 +447,11 @@ final class LicenseManager: ObservableObject {
             return
         }
         await verify(token: token)
+    }
+
+    /// 免卡密版由 RootView 直接放行，这里保留给付费构建用。
+    private var isFreeEdition: Bool {
+        Bundle.main.url(forResource: "FreeEdition", withExtension: "txt") != nil
     }
 
     func refreshIfNeeded() async {
@@ -437,6 +578,8 @@ final class LicenseManager: ObservableObject {
     }
 
     func openShop() {
+        // 免卡密版没有卡密可买，不再跳转购买页。
+        if isFreeEdition { return }
         guard let url = URL(string: "https://gggggka.bond") else { return }
         UIApplication.shared.open(url)
     }
