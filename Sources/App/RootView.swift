@@ -98,7 +98,10 @@ struct RootView: View {
                 .tag(1)
         }
         .tint(.blue)
-        .safeAreaInset(edge: .top, spacing: 0) { VStack(spacing: 0) { UpdateBanner(); tipBar } }
+        .safeAreaInset(edge: .top, spacing: 0) { UpdateBanner() }
+        .onReceive(NotificationCenter.default.publisher(for: .facetShowTip)) { _ in
+            showTip = true
+        }
         .overlay(alignment: .bottom) { trialBar }
         .task { await model.bootstrap() }
         .sheet(isPresented: $showTip) {
@@ -521,7 +524,7 @@ final class LicenseManager: ObservableObject {
     }
 
     /// 免卡密版由 start() 直接放行，这里保留给付费构建用。
-    private var isFreeEdition: Bool {
+    var isFreeEdition: Bool {
         Bundle.main.url(forResource: "FreeEdition", withExtension: "txt") != nil
     }
 
@@ -695,4 +698,8 @@ enum Keychain {
         ]
         SecItemDelete(query as CFDictionary)
     }
+}
+
+extension Notification.Name {
+    static let facetShowTip = Notification.Name("facetShowTip")
 }
