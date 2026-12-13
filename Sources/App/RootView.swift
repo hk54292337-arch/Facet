@@ -23,17 +23,52 @@ struct RootView: View {
                     .controlSize(.large)
             case .inactive:
                 ActivationView()
-            case .active:
+            case .active, .trial:
                 mainTabs
             }
         }
         .task { await license.start() }
         .onChange(of: scenePhase) { phase in
             guard phase == .active else { return }
+            TrialGate.shared.touch()
+            if license.status == .trial, !TrialGate.shared.available {
+                license.expireTrial()
+                return
+            }
             Task { await license.refreshIfNeeded() }
         }
         .fullScreenCover(isPresented: $model.isRespringing) {
             NeoSpringView()
+        }
+    }
+
+    /// 免费体验倒计时；只有未激活的首次安装会显示。
+    @ViewBuilder private var trialBar: some View {
+        if license.status == .trial {
+            TimelineView(.periodic(from: .now, by: 1)) { _ in
+                let gate = TrialGate.shared
+                HStack(spacing: 8) {
+                    Image(systemName: "gift.fill")
+                    Text(gate.available ? "免费体验剩余 " + gate.remainingText : "免费体验已结束")
+                        .monospacedDigit()
+                    Spacer(minLength: 8)
+                    Button("输入卡密") { license.status = .inactive }
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
+                        .disabled(!gate.available)
+                }
+                .font(.footnote)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(.thinMaterial, in: Capsule())
+                .padding(.horizontal, 12)
+                .padding(.bottom, 8)
+                .onAppear { gate.touch() }
+                .onChange(of: gate.available) { value in
+                    guard !value else { return }
+                    DispatchQueue.main.async { license.expireTrial() }
+                }
+            }
         }
     }
 
@@ -47,6 +82,7 @@ struct RootView: View {
                 .tag(1)
         }
         .tint(.blue)
+        .overlay(alignment: .bottom) { trialBar }
         .task { await model.bootstrap() }
     }
 }
@@ -125,6 +161,12 @@ struct ActivationView: View {
 
                 Spacer()
 
+                if TrialGate.shared.started, TrialGate.shared.available {
+                    Button("继续免费体验") { license.status = .trial }
+                        .font(.subheadline.weight(.medium))
+                        .padding(.bottom, 8)
+                }
+
                 Button("购卡点我") { license.openShop() }
                     .font(.subheadline.weight(.medium))
                     .padding(.bottom, 28)
@@ -156,7 +198,7 @@ struct ActivationView: View {
 final class LicenseManager: ObservableObject {
     static let shared = LicenseManager()
 
-    enum Status { case checking, inactive, active }
+    enum Status { case checking, trial, inactive, active }
 
     @Published var status: Status = .checking
     @Published var message: String?
@@ -242,9 +284,23 @@ final class LicenseManager: ObservableObject {
         return "\(minutes) 分 \(seconds % 60) 秒"
     }
 
+    /// 体验到期或主动激活，回到激活页。
+    func expireTrial() {
+        TrialGate.shared.finish()
+        expiresAt = nil
+        planName = "免费体验"
+        errorText = "免费体验已结束，输入卡密即可继续使用"
+        status = .inactive
+    }
+
     func start() async {
         guard let token = Keychain.get(tokenKey) else {
-            status = .inactive
+            if TrialGate.shared.begin() {
+                planName = "免费体验"
+                status = .trial
+            } else {
+                expireTrial()
+            }
             return
         }
         await verify(token: token)
