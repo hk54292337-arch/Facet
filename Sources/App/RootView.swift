@@ -159,6 +159,7 @@ struct TipView: View {
     ]
 
     @State private var picked = 0
+    @State private var savedOnce = UserDefaults.standard.bool(forKey: "tip.saved")
 
     private var pickedAmount: String {
         guard picked >= 0, picked < TipView.tierLabels.count else { return "" }
@@ -166,7 +167,7 @@ struct TipView: View {
     }
 
     private var hintText: String {
-        "已选中 " + pickedAmount + "：点下方按钮开扫一扫 → 相册 → 选最近一张"
+        "已选中 " + pickedAmount + "：点下面按钮 → 微信扫一扫 → 相册 → 选最近一张"
     }
 
     private func openWeChat() {
@@ -221,7 +222,6 @@ struct TipView: View {
                         ForEach(0..<TipView.tierLabels.count, id: \.self) { index in
                             Button {
                                 picked = index
-                                saveTipImage()
                             } label: {
                                 VStack(spacing: 2) {
                                     Text(TipView.tierLabels[index].0)
@@ -260,14 +260,21 @@ struct TipView: View {
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
 
-                    Text("点档位会自动把这张码存到相册，首次会弹照片权限，点允许即可")
+                    Text("点下面按钮时会把这张码存到相册（只存一张），首次会弹照片权限，点允许即可")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
 
                     Button {
-                        openWeChat()
+                        if !savedOnce {
+                            saveTipImage()
+                            savedOnce = true
+                            UserDefaults.standard.set(true, forKey: "tip.saved")
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { openWeChat() }
+                        } else {
+                            openWeChat()
+                        }
                     } label: {
                         Text("打开微信扫一扫")
                             .fontWeight(.semibold)
@@ -276,6 +283,15 @@ struct TipView: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(Color(red: 0.02, green: 0.70, blue: 0.20))
+
+                    Button {
+                        saveTipImage()
+                    } label: {
+                        Text("再存一次图片到相册")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
 
                     Text("纯属自愿支持，不打赏也能正常使用全部功能")
                         .font(.caption2)
