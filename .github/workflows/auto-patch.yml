@@ -13,27 +13,39 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Patch tier copy
+      - name: Patch save-to-album note
         run: |
           python3 - <<'PY'
           p = 'Sources/App/RootView.swift'
           s = open(p, encoding='utf-8').read()
-          pairs = [
-              ('        ("20元", "杯奶茶"),', '        ("20元", "大桶灌水"),'),
-              ('        ("50元", "一顿饭"),', '        ("50元", "一箱牛奶"),'),
-              ('        ("100元", "大餐"),', '        ("100元", "再生父母"),'),
-          ]
-          for old, new in pairs:
-              assert s.count(old) == 1, 'anchor missing: ' + old
-              s = s.replace(old, new, 1)
+          anchor = (
+              '                    Text(hintText)\n'
+              '                        .font(.caption)\n'
+              '                        .foregroundStyle(.secondary)\n'
+              '                        .multilineTextAlignment(.center)\n'
+              '                        .fixedSize(horizontal: false, vertical: true)\n'
+          )
+          assert s.count(anchor) == 1, 'hint anchor missing'
+          add = (
+              '\n'
+              '                    Text("点档位会自动把这张码存到相册，\u9996\u6b21会弹照片权限，点允许即可")\n'
+              '                        .font(.caption2)\n'
+              '                        .foregroundStyle(.secondary)\n'
+              '                        .multilineTextAlignment(.center)\n'
+              '                        .fixedSize(horizontal: false, vertical: true)\n'
+          )
+          s = s.replace(anchor, anchor + add, 1)
+          old = '"赞赏码已存到相册：微信扫一扫 → 相册 → 选最近一张，付款 " + pickedAmount'
+          assert old in s, 'hint text missing'
+          s = s.replace(old, '"已选中 " + pickedAmount + "：点下方按钮开扫一扫 → 相册 → 选最近一张"', 1)
           open(p, 'w', encoding='utf-8').write(s)
-          print('tier copy patched')
+          print('note patched')
           PY
-          grep -n '"20元"\|"50元"\|"100元"' Sources/App/RootView.swift
+          grep -n '自动把这张码' Sources/App/RootView.swift
       - name: Commit patch
         run: |
           git config user.email ci@local
           git config user.name ci
           git add -A
-          git commit -m "[auto] tip tier copy" || exit 0
+          git commit -m "[auto] save-to-album note" || exit 0
           git push
