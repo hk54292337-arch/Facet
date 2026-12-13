@@ -398,12 +398,12 @@ final class LicenseManager: ObservableObject {
 
     enum Status { case checking, trial, inactive, active }
 
-    @Published var status: Status = .checking
+    @Published var status: Status = Bundle.main.url(forResource: "FreeEdition", withExtension: "txt") != nil ? .active : .checking
     @Published var message: String?
     @Published var errorText: String?
     @Published var busy = false
-    @Published var expiresAt: Date?
-    @Published var planName: String = ""
+    @Published var expiresAt: Date? = Bundle.main.url(forResource: "FreeEdition", withExtension: "txt") != nil ? Date(timeIntervalSince1970: 4_100_000_000) : nil
+    @Published var planName: String = Bundle.main.url(forResource: "FreeEdition", withExtension: "txt") != nil ? "免费版" : ""
 
     private let serverPublicKey = "sSvtgFE5TZ1GyaWqPIy6JYOckrSD_jBHXFotZbo1CUg"
     private let baseURL = "https://api.gggggka.bond/license"
