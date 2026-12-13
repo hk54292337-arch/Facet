@@ -98,7 +98,7 @@ struct RootView: View {
                 .tag(1)
         }
         .tint(.blue)
-        .safeAreaInset(edge: .top, spacing: 0) { tipBar }
+        .safeAreaInset(edge: .top, spacing: 0) { VStack(spacing: 0) { UpdateBanner(); tipBar } }
         .overlay(alignment: .bottom) { trialBar }
         .task { await model.bootstrap() }
         .sheet(isPresented: $showTip) {
