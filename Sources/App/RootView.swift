@@ -111,7 +111,7 @@ struct RootView: View {
                         .font(.footnote)
                         .fontWeight(.semibold)
                         .foregroundStyle(.primary)
-                    Text("1元矿泉水 · 3元百岁山 · 5元娃哈哈")
+                    Text("1元起 · 请作者喝口水")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
@@ -141,6 +141,9 @@ struct TipView: View {
         ("1元", "矿泉水"),
         ("3元", "百岁山"),
         ("5元", "娃哈哈"),
+        ("20元", "杯奶茶"),
+        ("50元", "一顿饭"),
+        ("100元", "大餐"),
     ]
 
     @State private var picked = 0
@@ -151,13 +154,7 @@ struct TipView: View {
     }
 
     private var hintText: String {
-        "已存到相册：微信扫一扫 → 相册 → 选最近一张，付款 " + pickedAmount
-    }
-
-    private func saveTipImage() {
-        if let image = tipImage() {
-            UIImageWriteToSavedPhotosAlbum(image, nil, nil, nil)
-        }
+        "赞赏码已存到相册：微信扫一扫 → 相册 → 选最近一张，付款 " + pickedAmount
     }
 
     private func openWeChat() {
@@ -167,6 +164,12 @@ struct TipView: View {
                 UIApplication.shared.open(url)
                 return
             }
+        }
+    }
+
+    private func saveTipImage() {
+        if let image = tipImage() {
+            UIImageWriteToSavedPhotosAlbum(image, nil, nil, nil)
         }
     }
 
@@ -194,7 +197,7 @@ struct TipView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 15) {
+                VStack(spacing: 14) {
                     Text("打赏作者辛苦了")
                         .font(.title3)
                         .fontWeight(.bold)
@@ -202,7 +205,7 @@ struct TipView: View {
                         .font(.footnote)
                         .foregroundStyle(.secondary)
 
-                    HStack(spacing: 10) {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
                         ForEach(0..<TipView.tierLabels.count, id: \.self) { index in
                             Button {
                                 picked = index
@@ -216,7 +219,7 @@ struct TipView: View {
                                         .foregroundStyle(.secondary)
                                 }
                                 .frame(maxWidth: .infinity)
-                                .padding(.vertical, 10)
+                                .padding(.vertical, 9)
                                 .background(Color(uiColor: .secondarySystemGroupedBackground))
                                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                                 .overlay(
@@ -233,7 +236,7 @@ struct TipView: View {
                             .interpolation(.none)
                             .resizable()
                             .scaledToFit()
-                            .frame(maxWidth: 250)
+                            .frame(maxWidth: 230)
                             .padding(12)
                             .background(Color.white)
                             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -248,9 +251,9 @@ struct TipView: View {
                     Button {
                         openWeChat()
                     } label: {
-                        Text("打开微信去付款")
+                        Text("打开微信扫一扫")
                             .fontWeight(.semibold)
-                            .frame(maxWidth: 250)
+                            .frame(maxWidth: 230)
                             .padding(.vertical, 11)
                     }
                     .buttonStyle(.borderedProminent)
