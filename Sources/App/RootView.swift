@@ -134,7 +134,7 @@ struct RootView: View {
 struct TipView: View {
     @Environment(\.dismiss) private var dismiss
 
-    /// 微信个人收款码里编码的内容，直接用系统生成二维码，不依赖任何网络图片。
+    /// 微信个人收款码里编码的内容，作为赞赏码缺位时的傅底。
     private static let payload = "wxp://f2f0zN7DpVFCEMOiu0oIvyd3IbtbONEnDdKLB_THhw1h89E"
 
     private static let tierLabels: [(String, String)] = [
@@ -151,13 +151,24 @@ struct TipView: View {
     }
 
     private var hintText: String {
-        "在微信里付款 " + pickedAmount + " 即可（扫一扫 → 相册 → 选截图）"
+        "微信扫一扫 → 相册 → 选这张截图，付款 " + pickedAmount + " 即可"
     }
 
     private func openWeChat() {
         if let url = URL(string: "weixin://"), UIApplication.shared.canOpenURL(url) {
             UIApplication.shared.open(url)
         }
+    }
+
+    /// 赞赏码（打包在 Resources/tipcode.b64 里），解码失败时退回系统生成二维码。
+    private func tipImage() -> UIImage? {
+        if let url = Bundle.main.url(forResource: "tipcode", withExtension: "b64"),
+           let text = try? String(contentsOf: url, encoding: .utf8),
+           let data = Data(base64Encoded: text.trimmingCharacters(in: .whitespacesAndNewlines)),
+           let image = UIImage(data: data) {
+            return image
+        }
+        return makeQRCode()
     }
 
     private func makeQRCode() -> UIImage? {
@@ -185,7 +196,6 @@ struct TipView: View {
                         ForEach(0..<TipView.tierLabels.count, id: \.self) { index in
                             Button {
                                 picked = index
-                                openWeChat()
                             } label: {
                                 VStack(spacing: 2) {
                                     Text(TipView.tierLabels[index].0)
@@ -207,13 +217,13 @@ struct TipView: View {
                         }
                     }
 
-                    if let image = makeQRCode() {
+                    if let image = tipImage() {
                         Image(uiImage: image)
                             .interpolation(.none)
                             .resizable()
                             .scaledToFit()
                             .frame(maxWidth: 250)
-                            .padding(14)
+                            .padding(12)
                             .background(Color.white)
                             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                     }
