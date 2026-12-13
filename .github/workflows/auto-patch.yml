@@ -13,31 +13,52 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Patch free edition at init
+      - name: Patch widget target and respring bridge
         run: |
           python3 - <<'PY'
-          p = 'Sources/App/RootView.swift'
+          p = 'project.yml'
           s = open(p, encoding='utf-8').read()
-          probe = 'Bundle.main.url(forResource: "FreeEdition", withExtension: "txt") != nil'
-          pairs = [
-              ('    @Published var status: Status = .checking',
-               '    @Published var status: Status = ' + probe + ' ? .active : .checking'),
-              ('    @Published var expiresAt: Date?\n',
-               '    @Published var expiresAt: Date? = ' + probe + ' ? Date(timeIntervalSince1970: 4_100_000_000) : nil\n'),
-              ('    @Published var planName: String = ""',
-               '    @Published var planName: String = ' + probe + ' ? "免费版" : ""'),
-          ]
-          for old, new in pairs:
-              assert s.count(old) == 1, 'anchor missing: ' + old[:40]
-              s = s.replace(old, new, 1)
+
+          old = '        excludes:\n          - "ShareExtension/**"\n'
+          assert s.count(old) == 1, 'excludes anchor'
+          s = s.replace(old, old + '          - Widgets/**\n', 1)
+
+          old = '      - target: FacetShare\n        embed: true\n'
+          assert s.count(old) == 1, 'deps anchor'
+          s = s.replace(old, old + '      - target: FacetWidgets\n        embed: true\n', 1)
+
+          widget = '  FacetWidgets:\n    type: app-extension\n    platform: iOS\n    deploymentTarget: "18.0"\n    sources:\n      - path: Sources/Widgets/FacetWidgets.swift\n      - path: Sources/Access/Hotd0gShim.m\n      - path: Sources/Core/Hotd0g.swift\n      - path: Sources/Core/BadgeStore.swift\n      - path: Sources/App/BadgeIntents.swift\n      - path: Sources/Widgets/Resources\n    settings:\n      base:\n        PRODUCT_NAME: FacetWidgets\n        PRODUCT_BUNDLE_IDENTIFIER: com.huami.facet.Widgets\n        INFOPLIST_FILE: Sources/Widgets/Info.plist\n        CODE_SIGN_ENTITLEMENTS: Sources/Widgets/FacetWidgets.entitlements\n        SWIFT_OBJC_BRIDGING_HEADER: Sources/Widgets/WidgetBridge.h\n        SWIFT_ACTIVE_COMPILATION_CONDITIONS: WIDGET_EXTENSION\n        CODE_SIGNING_ALLOWED: NO\n        CODE_SIGNING_REQUIRED: NO\n        CODE_SIGN_IDENTITY: ""\n        GENERATE_INFOPLIST_FILE: NO\n        SKIP_INSTALL: YES\n        OTHER_LDFLAGS: "-Wl,-no_compact_unwind"\n\n'
+          old = 'schemes:\n  Facet:'
+          assert s.count(old) == 1, 'schemes anchor'
+          s = s.replace(old, widget + old, 1)
+
+          old = '        FacetShare: all\n'
+          assert s.count(old) == 1, 'scheme targets anchor'
+          s = s.replace(old, old + '        FacetWidgets: all\n', 1)
           open(p, 'w', encoding='utf-8').write(s)
-          print('init state patched')
+
+          rp = 'Sources/App/RootView.swift'
+          r = open(rp, encoding='utf-8').read()
+          anchor = '        .fullScreenCover(isPresented: $model.isRespringing) {\n            NeoSpringView()\n        }\n'
+          assert r.count(anchor) == 1, 'fullScreenCover anchor'
+          add = ('        .onAppear {\n'
+                 '            if RespringBridge.consumePending() {\n'
+                 '                model.respring()\n'
+                 '            }\n'
+                 '        }\n'
+                 '        .onReceive(NotificationCenter.default.publisher(for: .facetTriggerRespring)) { _ in\n'
+                 '            _ = RespringBridge.consumePending()\n'
+                 '            model.respring()\n'
+                 '        }\n')
+          r = r.replace(anchor, anchor + add, 1)
+          open(rp, 'w', encoding='utf-8').write(r)
+          print('widget target + respring bridge patched')
           PY
-          grep -n 'status: Status =\|expiresAt: Date? =\|planName: String =' Sources/App/RootView.swift
+          grep -n 'FacetWidgets' project.yml | head -8
       - name: Commit patch
         run: |
           git config user.email ci@local
           git config user.name ci
           git add -A
-          git commit -m "[auto] free edition at init" || exit 0
+          git commit -m "[auto] upstream 0.1.9 widget target" || exit 0
           git push
