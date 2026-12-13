@@ -1,0 +1,58 @@
+name: auto-patch
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  patch:
+    if: "!contains(github.event.head_commit.message, '[auto]')"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Patch tip pay flow
+        run: |
+          python3 - <<'PY'
+          import re
+          p = 'Sources/App/RootView.swift'
+          s = open(p, encoding='utf-8').read()
+          pattern = re.compile(r'    private func openWeChat\(\) \{.*?\n    \}\n', re.S)
+          new = (
+              '    private func saveTipImage() {\n'
+              '        if let image = tipImage() {\n'
+              '            UIImageWriteToSavedPhotosAlbum(image, nil, nil, nil)\n'
+              '        }\n'
+              '    }\n'
+              '\n'
+              '    private func openWeChat() {\n'
+              '        let schemes = ["weixin://scanqrcode", "weixin://dl/scan", "weixin://"]\n'
+              '        for text in schemes {\n'
+              '            if let url = URL(string: text), UIApplication.shared.canOpenURL(url) {\n'
+              '                UIApplication.shared.open(url)\n'
+              '                return\n'
+              '            }\n'
+              '        }\n'
+              '    }\n'
+          )
+          s2, n = pattern.subn(new, s, count=1)
+          assert n == 1, 'openWeChat anchor missing'
+          old = '                                picked = index\n'
+          assert s2.count(old) == 1, 'tier anchor missing'
+          s2 = s2.replace(old, old + '                                saveTipImage()\n', 1)
+          oldh = '"微信扫一扫 → 相册 → 选这张截图，付款 " + pickedAmount + " 即可"'
+          assert oldh in s2, 'hint anchor missing'
+          s2 = s2.replace(oldh, '"已存到相册：微信扫一扫 → 相册 → 选最近一张，付款 " + pickedAmount', 1)
+          open(p, 'w', encoding='utf-8').write(s2)
+          print('patched ok')
+          PY
+          git diff --stat
+      - name: Commit patch
+        run: |
+          git config user.email ci@local
+          git config user.name ci
+          git add -A
+          git commit -m "[auto] tip pay flow" || exit 0
+          git push
