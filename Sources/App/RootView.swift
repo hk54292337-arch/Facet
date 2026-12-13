@@ -80,20 +80,18 @@ struct RootView: View {
     }
 
     private var mainTabs: some View {
-        VStack(spacing: 0) {
-            tipBar
-            TabView(selection: $tab) {
-                NavigationStack { ToolsView() }
-                    .tabItem { Label(L("Tools"), systemImage: "square.grid.2x2") }
-                    .tag(0)
-                NavigationStack { BackupsView() }
-                    .tabItem { Label(L("Backups"), systemImage: "clock.arrow.circlepath") }
-                    .tag(1)
-            }
-            .tint(.blue)
-            .overlay(alignment: .bottom) { trialBar }
-            .task { await model.bootstrap() }
+        TabView(selection: $tab) {
+            NavigationStack { ToolsView() }
+                .tabItem { Label(L("Tools"), systemImage: "square.grid.2x2") }
+                .tag(0)
+            NavigationStack { BackupsView() }
+                .tabItem { Label(L("Backups"), systemImage: "clock.arrow.circlepath") }
+                .tag(1)
         }
+        .tint(.blue)
+        .safeAreaInset(edge: .top, spacing: 0) { tipBar }
+        .overlay(alignment: .bottom) { trialBar }
+        .task { await model.bootstrap() }
         .sheet(isPresented: $showTip) {
             TipView()
         }
