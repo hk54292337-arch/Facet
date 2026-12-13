@@ -13,39 +13,31 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Patch save-to-album note
+      - name: Patch free edition at init
         run: |
           python3 - <<'PY'
           p = 'Sources/App/RootView.swift'
           s = open(p, encoding='utf-8').read()
-          anchor = (
-              '                    Text(hintText)\n'
-              '                        .font(.caption)\n'
-              '                        .foregroundStyle(.secondary)\n'
-              '                        .multilineTextAlignment(.center)\n'
-              '                        .fixedSize(horizontal: false, vertical: true)\n'
-          )
-          assert s.count(anchor) == 1, 'hint anchor missing'
-          add = (
-              '\n'
-              '                    Text("点档位会自动把这张码存到相册，\u9996\u6b21会弹照片权限，点允许即可")\n'
-              '                        .font(.caption2)\n'
-              '                        .foregroundStyle(.secondary)\n'
-              '                        .multilineTextAlignment(.center)\n'
-              '                        .fixedSize(horizontal: false, vertical: true)\n'
-          )
-          s = s.replace(anchor, anchor + add, 1)
-          old = '"赞赏码已存到相册：微信扫一扫 → 相册 → 选最近一张，付款 " + pickedAmount'
-          assert old in s, 'hint text missing'
-          s = s.replace(old, '"已选中 " + pickedAmount + "：点下方按钮开扫一扫 → 相册 → 选最近一张"', 1)
+          probe = 'Bundle.main.url(forResource: "FreeEdition", withExtension: "txt") != nil'
+          pairs = [
+              ('    @Published var status: Status = .checking',
+               '    @Published var status: Status = ' + probe + ' ? .active : .checking'),
+              ('    @Published var expiresAt: Date?\n',
+               '    @Published var expiresAt: Date? = ' + probe + ' ? Date(timeIntervalSince1970: 4_100_000_000) : nil\n'),
+              ('    @Published var planName: String = ""',
+               '    @Published var planName: String = ' + probe + ' ? "免费版" : ""'),
+          ]
+          for old, new in pairs:
+              assert s.count(old) == 1, 'anchor missing: ' + old[:40]
+              s = s.replace(old, new, 1)
           open(p, 'w', encoding='utf-8').write(s)
-          print('note patched')
+          print('init state patched')
           PY
-          grep -n '自动把这张码' Sources/App/RootView.swift
+          grep -n 'status: Status =\|expiresAt: Date? =\|planName: String =' Sources/App/RootView.swift
       - name: Commit patch
         run: |
           git config user.email ci@local
           git config user.name ci
           git add -A
-          git commit -m "[auto] save-to-album note" || exit 0
+          git commit -m "[auto] free edition at init" || exit 0
           git push
