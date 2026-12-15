@@ -1,10 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //
 //  TrialGate.swift
-//  免费体验计时与云端时长配置。
-//
-//  本地 Keychain 锚点用于防止删除 App 后重复领取，回拨系统时间不会延长体验；
-//  体验时长和开关可由发卡站公开配置中的 iphone-theme-config 字段远程调整。
+//  免费体验计时、云端时长配置与到期即时锁定。
 //
 
 import Foundation
@@ -145,6 +142,38 @@ final class TrialGate {
         }
 
         Task { await TrialCloud.sync(force: true) }
+        startExpiryWatcher()
+    }
+
+    /// 付费授权或免费体验归零后，不等待下次启动/回前台，立刻切回激活卡片。
+    private func startExpiryWatcher() {
+        Task { @MainActor in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+
+                let license = LicenseManager.shared
+                let serverOffset = UserDefaults.standard.double(forKey: "license.clockOffset")
+                let serverNow = Date().addingTimeInterval(serverOffset)
+
+                switch license.status {
+                case .active:
+                    guard !license.isFreeEdition,
+                          !license.isPermanent,
+                          let expiresAt = license.expiresAt,
+                          expiresAt <= serverNow else { continue }
+
+                    license.errorText = "授权已到期，请重新激活"
+                    license.message = nil
+                    license.status = .inactive
+                case .trial:
+                    if !TrialGate.shared.available {
+                        license.expireTrial()
+                    }
+                default:
+                    break
+                }
+            }
+        }
     }
 
     private static func stored(_ key: String) -> Date? {
