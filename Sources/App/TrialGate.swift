@@ -1,27 +1,121 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //
 //  TrialGate.swift
-//  First-install one-hour free trial.
+//  免费体验计时与云端时长配置。
 //
-//  Two layers:
-//  1. local anchor in the keychain, so deleting the app does not hand out a
-//     second hour and moving the clock backwards does not extend it;
-//  2. one claim to the licence server per device fingerprint, so wiping the
-//     device (which clears the keychain) still cannot mint a new hour.
-//
-//  The local layer keeps working offline. The server layer only ever shortens
-//  the trial, never grants a new one.
+//  本地 Keychain 锚点用于防止删除 App 后重复领取，回拨系统时间不会延长体验；
+//  体验时长和开关可由发卡站公开配置中的 iphone-theme-config 字段远程调整。
 //
 
 import Foundation
 import CryptoKit
 import UIKit
 
+enum TrialCloud {
+    struct Config {
+        var enabled: Bool
+        var duration: TimeInterval
+        var blockApply: Bool
+
+        static let fallback = Config(enabled: true, duration: 600, blockApply: false)
+    }
+
+    static let configURL = URL(string: "https://gggggka.bond/api/v1/public/config")!
+    static let marker = "iphone-theme-config:"
+
+    private static let cacheKey = "trial.cloud.config.v1"
+    private static let fetchedAtKey = "trial.cloud.fetchedAt.v1"
+    private static let minDuration: TimeInterval = 60
+    private static let maxDuration: TimeInterval = 7 * 24 * 3600
+
+    static var config: Config {
+        guard let data = UserDefaults.standard.data(forKey: cacheKey),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else { return .fallback }
+        return parse(object) ?? .fallback
+    }
+
+    static var isEnabled: Bool { config.enabled }
+    static var duration: TimeInterval { config.duration }
+    static var shouldBlockApply: Bool { config.blockApply }
+
+    static func sync(force: Bool = false) async {
+        if !force,
+           let fetchedAt = UserDefaults.standard.object(forKey: fetchedAtKey) as? Double,
+           Date().timeIntervalSince1970 - fetchedAt < 60 {
+            return
+        }
+
+        var request = URLRequest(url: configURL)
+        request.timeoutInterval = 8
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              let http = response as? HTTPURLResponse,
+              (200..<300).contains(http.statusCode),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let payload = root["data"] as? [String: Any],
+              let scripts = payload["scripts"] as? [[String: Any]]
+        else { return }
+
+        UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: fetchedAtKey)
+
+        for script in scripts {
+            guard let code = script["code"] as? String,
+                  let markerRange = code.range(of: marker) else { continue }
+
+            let remainder = code[markerRange.upperBound...]
+            let commentEnd = remainder.range(of: "*/")?.lowerBound ?? remainder.endIndex
+            let text = String(remainder[..<commentEnd])
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+
+            guard let jsonData = text.data(using: .utf8),
+                  let object = try? JSONSerialization.jsonObject(with: jsonData) as? [String: Any],
+                  parse(object) != nil else { continue }
+
+            UserDefaults.standard.set(jsonData, forKey: cacheKey)
+            return
+        }
+    }
+
+    private static func parse(_ object: [String: Any]) -> Config? {
+        let trial = (object["trial"] as? [String: Any]) ?? object
+
+        let enabled: Bool
+        if let value = trial["enabled"] as? Bool {
+            enabled = value
+        } else if let value = object["trialEnabled"] as? Bool {
+            enabled = value
+        } else {
+            enabled = true
+        }
+
+        var seconds = Config.fallback.duration
+        if let number = trial["durationSeconds"] as? NSNumber {
+            seconds = number.doubleValue
+        } else if let minutes = trial["durationMinutes"] as? NSNumber {
+            seconds = minutes.doubleValue * 60
+        } else if let number = object["trialDurationSeconds"] as? NSNumber {
+            seconds = number.doubleValue
+        }
+
+        if !seconds.isFinite || seconds <= 0 {
+            seconds = Config.fallback.duration
+        }
+        seconds = Swift.min(Swift.max(seconds, minDuration), maxDuration)
+
+        let blockApply =
+            (trial["blockApply"] as? Bool) ??
+            (trial["blockWrites"] as? Bool) ??
+            (object["trialBlockApply"] as? Bool) ??
+            false
+
+        return Config(enabled: enabled, duration: seconds, blockApply: blockApply)
+    }
+}
+
 final class TrialGate {
     static let shared = TrialGate()
-
-    /// 一小时体验。
-    static let duration: TimeInterval = 3600
 
     private static let serverPublicKey = "sSvtgFE5TZ1GyaWqPIy6JYOckrSD_jBHXFotZbo1CUg"
     private static let claimURL = "https://api.gggggka.bond/license/trial"
@@ -41,6 +135,16 @@ final class TrialGate {
         startedAt = TrialGate.stored(startKey)
         lastSeen = TrialGate.stored(seenKey) ?? now
         serverEnd = TrialGate.stored(endKey)
+
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.didBecomeActiveNotification,
+            object: nil,
+            queue: .main
+        ) { _ in
+            Task { await TrialCloud.sync() }
+        }
+
+        Task { await TrialCloud.sync(force: true) }
     }
 
     private static func stored(_ key: String) -> Date? {
@@ -58,28 +162,35 @@ final class TrialGate {
     /// 体验是否已经开过。
     var started: Bool { startedAt != nil }
 
-    /// 体验截止时间：服务器给的时间优先，其次是本地首次启动 + 一小时。
+    /// 体验截止时间：服务端登记时间优先，其次按云端/本地体验时长计算。
     var deadline: Date? {
+        if !TrialCloud.isEnabled { return nil }
         if let end = serverEnd { return end }
-        return startedAt?.addingTimeInterval(TrialGate.duration)
+        return startedAt?.addingTimeInterval(TrialCloud.duration)
     }
 
     /// 剩余秒数；还没开始时返回完整时长。
     var remaining: TimeInterval {
-        guard let end = deadline else { return TrialGate.duration }
+        guard let end = deadline else { return TrialCloud.duration }
         return max(0, end.timeIntervalSince(now))
     }
 
     /// 还有没有可用体验时间。
     var available: Bool {
+        if !TrialCloud.isEnabled { return false }
         if UserDefaults.standard.bool(forKey: finishedKey) { return false }
         guard let end = deadline else { return true }
         return now < end
     }
 
-    /// 首次启动时开始计时，同时向服务器登记一次；返回本地判定的结果。
+    /// 首次启动时开始计时；返回本地判定的结果。
     @discardableResult
     func begin() -> Bool {
+        guard TrialCloud.isEnabled else {
+            finish()
+            return false
+        }
+
         if startedAt == nil {
             let now = Date()
             startedAt = now
@@ -88,17 +199,21 @@ final class TrialGate {
             lastSeen = now
         }
         touch()
-        claim()
         return available
     }
 
     /// 记住设备已经到达过的时间。
     func touch() {
-        let now = Date()
-        guard now > lastSeen else { return }
-        lastSeen = now
-        TrialGate.remember(now, key: seenKey)
-        if let end = serverEnd, now >= end {
+        if !TrialCloud.isEnabled {
+            finish()
+            return
+        }
+
+        let current = Date()
+        guard current > lastSeen else { return }
+        lastSeen = current
+        TrialGate.remember(current, key: seenKey)
+        if let end = deadline, current >= end {
             finish()
         }
     }
@@ -108,16 +223,15 @@ final class TrialGate {
         UserDefaults.standard.set(true, forKey: finishedKey)
     }
 
-    /// 倒计时文本，形如 42:07。
+    /// 倒计时文本，形如 09:59。
     var remainingText: String {
         let total = Int(remaining.rounded(.up))
         return String(format: "%02d:%02d", total / 60, total % 60)
     }
 
-    // MARK: - 服务器登记
+    // MARK: - 旧版服务端体验登记（当前授权服务未启用该路由，保留兼容）
 
     /// 把设备指纹报给授权服务器：同一台机器只发一次体验。
-    /// 离线或服务器没上线时静默失败，本地体验照常。
     func claim(force: Bool = false) {
         guard !claiming else { return }
         guard force || !UserDefaults.standard.bool(forKey: "trial.claimed") else { return }
