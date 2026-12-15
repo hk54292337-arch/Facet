@@ -37,12 +37,22 @@ final class UpdateCenter: ObservableObject {
     static let feedURL = "https://gggggka.bond/app/update.json"
 
     @Published var latest: UpdateInfo?
-    @Published var notice: NoticeInfo?
+    @Published var notice: NoticeInfo? = UpdateCenter.fallbackNotice
     @Published var sheet: FeedSheet?
     @Published private(set) var dismissedSignature: String?
 
-    private let dismissedKey = "notice.dismissed.signature"
+    private let dismissedKey = "notice.inline.dismissed.v2"
     private let dismissedUpdateKey = "update.dismissed"
+
+    private static let fallbackNotice = NoticeInfo(
+        id: "20261213-03",
+        title: "作者下班了",
+        text: "作者下班了，太累了。明天有什么反馈去酷安请留言，明天再看。觉得好用可以打赏作者，谢谢大家🙏",
+        button: "知道了",
+        once: true,
+        enabled: true,
+        pinned: nil
+    )
 
     init() {
         dismissedSignature = UserDefaults.standard.string(forKey: dismissedKey)
@@ -106,6 +116,7 @@ final class UpdateCenter: ObservableObject {
                 notice = nil
             }
         } catch {
+            // 网络异常时保留内置公告，避免入口直接消失。
         }
     }
 
@@ -189,7 +200,7 @@ struct HomeFeedSection: View {
                         NoticeFeatureRow(notice: notice)
                     }
                     .buttonStyle(.plain)
-                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                         Button(role: .destructive) {
                             updates.dismissNotice()
                         } label: {
