@@ -35,6 +35,8 @@ enum FeedSheet: String, Identifiable {
 final class UpdateCenter: ObservableObject {
     static let shared = UpdateCenter()
     static let feedURL = "https://gggggka.bond/app/update.json"
+    static let cloudConfigURL = URL(string: "https://gggggka.bond/api/v1/public/config")!
+    static let cloudMarker = "iphone-theme-config:"
 
     @Published var latest: UpdateInfo?
     @Published var notice: NoticeInfo? = UpdateCenter.fallbackNotice
@@ -45,9 +47,9 @@ final class UpdateCenter: ObservableObject {
     private let dismissedUpdateKey = "update.dismissed"
 
     private static let fallbackNotice = NoticeInfo(
-        id: "20261213-03",
-        title: "作者下班了",
-        text: "作者下班了，太累了。明天有什么反馈去酷安请留言，明天再看。觉得好用可以打赏作者，谢谢大家🙏",
+        id: "welcome-20261216-01",
+        title: "公告",
+        text: "欢迎大家使用！撒花🎉",
         button: "知道了",
         once: true,
         enabled: true,
@@ -95,8 +97,15 @@ final class UpdateCenter: ObservableObject {
     }
 
     func check() async {
+        async let cloudNoticeTask = UpdateCenter.cloudNotice()
+
         let stamp = Int(Date().timeIntervalSince1970)
-        guard let url = URL(string: UpdateCenter.feedURL + "?t=" + String(stamp)) else { return }
+        guard let url = URL(string: UpdateCenter.feedURL + "?t=" + String(stamp)) else {
+            if let cloudNotice = await cloudNoticeTask {
+                notice = cloudNotice
+            }
+            return
+        }
         var request = URLRequest(url: url)
         request.timeoutInterval = 10
         request.cachePolicy = .reloadIgnoringLocalCacheData
@@ -118,6 +127,50 @@ final class UpdateCenter: ObservableObject {
         } catch {
             // 网络异常时保留内置公告，避免入口直接消失。
         }
+
+        if let cloudNotice = await cloudNoticeTask {
+            notice = cloudNotice
+        }
+    }
+
+    /// 发卡站公开配置中的公告，优先级高于旧 update.json。
+    private static func cloudNotice() async -> NoticeInfo? {
+        var request = URLRequest(url: cloudConfigURL)
+        request.timeoutInterval = 8
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              let http = response as? HTTPURLResponse,
+              (200..<300).contains(http.statusCode),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let payload = root["data"] as? [String: Any],
+              let scripts = payload["scripts"] as? [[String: Any]] else { return nil }
+
+        for script in scripts {
+            guard let code = script["code"] as? String,
+                  let markerRange = code.range(of: cloudMarker) else { continue }
+
+            let remainder = code[markerRange.upperBound...]
+            let commentEnd = remainder.range(of: "*/")?.lowerBound ?? remainder.endIndex
+            var text = String(remainder[..<commentEnd])
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+
+            guard let start = text.firstIndex(of: "{"),
+                  let finish = text.lastIndex(of: "}"),
+                  start < finish else { continue }
+            text = String(text[start...finish])
+
+            guard let jsonData = text.data(using: .utf8),
+                  let object = try? JSONSerialization.jsonObject(with: jsonData) as? [String: Any],
+                  let noticeObject = object["notice"] as? [String: Any],
+                  JSONSerialization.isValidJSONObject(noticeObject),
+                  let noticeData = try? JSONSerialization.data(withJSONObject: noticeObject),
+                  let info = try? JSONDecoder().decode(NoticeInfo.self, from: noticeData),
+                  info.isVisible else { continue }
+
+            return info
+        }
+        return nil
     }
 
     static func isNewer(_ a: String, than b: String) -> Bool {
@@ -307,6 +360,7 @@ struct CenteredFeedOverlay: View {
 private struct CardHeader: View {
     let icon: String
     let title: String
+    var tint: Color? = nil
     let onClose: () -> Void
 
     var body: some View {
