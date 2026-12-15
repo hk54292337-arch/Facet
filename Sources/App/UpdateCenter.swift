@@ -296,7 +296,6 @@ struct CenteredFeedOverlay: View {
 private struct CardHeader: View {
     let icon: String
     let title: String
-    var tint: Color? = nil
     let onClose: () -> Void
 
     var body: some View {
@@ -347,9 +346,9 @@ private struct NoticeCard: View {
                 updates.closeNotice()
             }
 
-            if !notice.previewText.isEmpty {
+            if let bodyText = notice?.previewText, !bodyText.isEmpty {
                 ScrollView(.vertical, showsIndicators: textHeight > maxTextHeight) {
-                    Text(notice.previewText)
+                    Text(bodyText)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.leading)
