@@ -4,14 +4,16 @@ import UIKit
 
 // MARK: - 远程配置（update.json）
 
-/// 远程公告：可单独发消息，不绑定版本号。
+/// 远程公告：首页顶部常驻喇叭条，不再启动弹窗。
 struct NoticeInfo: Codable {
-    var id: String
+    var id: String?
     var title: String?
     var text: String?
     var button: String?
     var url: String?
     var once: Bool?
+    var enabled: Bool?
+    var pinned: Bool?
 }
 
 struct UpdateInfo: Codable, Identifiable {
@@ -39,7 +41,6 @@ final class UpdateCenter: ObservableObject {
     @Published var notice: NoticeInfo?
     @Published var sheet: FeedSheet?
 
-    private let seenKey = "feed.seen.id"
     private let dismissedKey = "update.dismissed"
 
     var currentVersion: String {
@@ -57,8 +58,8 @@ final class UpdateCenter: ObservableObject {
         sheet = nil
     }
 
-    func dismissNotice() {
-        if let id = notice?.id, !id.isEmpty { UserDefaults.standard.set(id, forKey: seenKey) }
+    /// 小卡片关闭后，顶部喇叭条仍然保留；公告由远程 JSON 控制下线。
+    func closeNotice() {
         sheet = nil
     }
 
@@ -73,16 +74,15 @@ final class UpdateCenter: ObservableObject {
             let (data, _) = try await URLSession.shared.data(for: request)
             let info = try JSONDecoder().decode(UpdateInfo.self, from: data)
             latest = info
+
             if hasUpdate {
                 sheet = .update
-                return
             }
-            if let n = info.notice, !n.id.isEmpty {
-                let seen = UserDefaults.standard.string(forKey: seenKey)
-                if n.once == false || seen != n.id {
-                    notice = n
-                    sheet = .notice
-                }
+
+            if let n = info.notice, n.isVisible {
+                notice = n
+            } else {
+                notice = nil
             }
         } catch {
         }
@@ -103,45 +103,146 @@ final class UpdateCenter: ObservableObject {
     }
 }
 
-// MARK: - 顶部提示条
+extension NoticeInfo {
+    var isVisible: Bool {
+        if enabled == false { return false }
+        let titleText = title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let bodyText = text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return !titleText.isEmpty || !bodyText.isEmpty
+    }
+
+    var displayTitle: String {
+        let value = title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return value.isEmpty ? "公告" : value
+    }
+
+    var displayButton: String {
+        let value = button?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return value.isEmpty ? "知道了" : value
+    }
+
+    var actionURL: URL? {
+        guard let raw = url?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !raw.isEmpty else { return nil }
+        return URL(string: raw)
+    }
+}
+
+// MARK: - 顶部常驻提示条
 
 struct UpdateBanner: View {
     @StateObject private var updates = UpdateCenter.shared
 
     var body: some View {
-        Group {
-            if updates.hasUpdate {
-                Button {
-                    updates.sheet = .update
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "arrow.down.circle.fill")
-                        Text("发现新版本 " + (updates.latest?.version ?? ""))
-                            .font(.footnote.weight(.semibold))
-                        Spacer(minLength: 6)
-                        Text("查看")
-                            .font(.caption2)
-                    }
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 7)
-                    .frame(maxWidth: .infinity)
-                    .background(Color.blue)
+        if updates.hasUpdate || updates.notice != nil {
+            VStack(spacing: 8) {
+                if updates.hasUpdate {
+                    updateButton
                 }
-                .buttonStyle(.plain)
+
+                if let notice = updates.notice {
+                    noticeButton(notice)
+                }
             }
-        }
-        .task { await updates.check() }
-        .sheet(item: $updates.sheet) { kind in
-            switch kind {
-            case .update:
-                UpdateSheet()
-            case .notice:
-                NoticeSheet()
+            .padding(.horizontal, 12)
+            .padding(.top, 8)
+            .task { await updates.check() }
+            .sheet(item: $updates.sheet) { kind in
+                switch kind {
+                case .update:
+                    UpdateSheet()
+                case .notice:
+                    NoticeSheet()
+                }
             }
+        } else {
+            Color.clear.frame(height: 0)
+                .task { await updates.check() }
         }
     }
+
+    private var updateButton: some View {
+        Button {
+            updates.sheet = .update
+        } label: {
+            HStack(spacing: 9) {
+                Image(systemName: "arrow.down.circle.fill")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(.blue)
+
+                Text("发现新版本 " + (updates.latest?.version ?? ""))
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.primary)
+
+                Spacer(minLength: 6)
+
+                Text("查看")
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(.blue)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .facetGlassSurface(cornerRadius: 18, interactive: true, tint: Color.blue.opacity(0.06))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func noticeButton(_ notice: NoticeInfo) -> some View {
+        Button {
+            updates.sheet = .notice
+        } label: {
+            HStack(alignment: .top, spacing: 10) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(
+                            LinearGradient(
+                                colors: [Color.blue, Color.cyan],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                    Image(systemName: "megaphone.fill")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(.white)
+                }
+                .frame(width: 30, height: 30)
+                .padding(.top, 1)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(notice.displayTitle)
+                        .font(.footnote.weight(.bold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+
+                    if let body = notice.text?.trimmingCharacters(in: .whitespacesAndNewlines),
+                       !body.isEmpty {
+                        Text(body)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(3)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+
+                Spacer(minLength: 4)
+
+                Image(systemName: "chevron.right")
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(.tertiary)
+                    .padding(.top, 8)
+            }
+            .padding(.horizontal, 13)
+            .padding(.vertical, 11)
+            .facetGlassSurface(cornerRadius: 20, interactive: true, tint: Color.blue.opacity(0.05))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("公告：\(notice.displayTitle)，点开查看详情")
+        .transition(.move(edge: .top).combined(with: .opacity))
+    }
 }
+
+// MARK: - 更新详情
 
 struct UpdateSheet: View {
     @Environment(\.dismiss) private var dismiss
@@ -195,58 +296,147 @@ struct UpdateSheet: View {
     }
 }
 
+// MARK: - 公告小卡片（高度随文字自适应，不全屏）
+
+private struct NoticeTextHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
+private struct NoticeContainerHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
 struct NoticeSheet: View {
     @Environment(\.dismiss) private var dismiss
     @StateObject private var updates = UpdateCenter.shared
+    @State private var textHeight: CGFloat = 0
+    @State private var containerHeight: CGFloat = 190
+
+    private let maxTextHeight = UIScreen.main.bounds.height * 0.42
 
     private var notice: NoticeInfo? { updates.notice }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    Text(notice?.title ?? "公告")
-                        .font(.title3.weight(.bold))
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text(notice?.text ?? "")
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 10) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(
+                            LinearGradient(
+                                colors: [Color.blue, Color.cyan],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                    Image(systemName: "megaphone.fill")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(.white)
+                }
+                .frame(width: 32, height: 32)
+
+                Text(notice?.displayTitle ?? "公告")
+                    .font(.headline.weight(.bold))
+                    .foregroundStyle(.primary)
+
+                Spacer(minLength: 8)
+
+                Button {
+                    close()
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.title3)
+                        .foregroundStyle(.tertiary)
+                }
+                .buttonStyle(.plain)
+            }
+
+            if let body = notice?.text?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !body.isEmpty {
+                ScrollView(.vertical, showsIndicators: textHeight > maxTextHeight) {
+                    Text(body)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
-
-                    if let raw = notice?.url, !raw.isEmpty, let url = URL(string: raw) {
-                        Button {
-                            UIApplication.shared.open(url)
-                        } label: {
-                            Text(notice?.button ?? "去下载")
-                                .fontWeight(.semibold)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 12)
-                        }
-                        .buttonStyle(.borderedProminent)
-
-                        Button {
-                            UIPasteboard.general.string = raw
-                        } label: {
-                            Text("复制链接")
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 10)
-                        }
-                        .buttonStyle(.bordered)
-                    }
+                        .background(
+                            GeometryReader { proxy in
+                                Color.clear.preference(
+                                    key: NoticeTextHeightKey.self,
+                                    value: proxy.size.height
+                                )
+                            }
+                        )
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(20)
+                .frame(height: min(max(textHeight, 1), maxTextHeight))
             }
-            .navigationTitle("公告")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button(notice?.url == nil ? (notice?.button ?? "知道了") : "知道了") {
-                        updates.dismissNotice()
-                        dismiss()
+
+            if let url = notice?.actionURL {
+                Button {
+                    UIApplication.shared.open(url)
+                } label: {
+                    HStack {
+                        Text(notice?.displayButton ?? "打开链接")
+                            .fontWeight(.semibold)
+                        Image(systemName: "arrow.up.right")
+                            .font(.caption.weight(.bold))
                     }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
                 }
+                .buttonStyle(.borderedProminent)
+
+                Button {
+                    UIPasteboard.general.string = url.absoluteString
+                } label: {
+                    Text("复制链接")
+                        .font(.footnote.weight(.medium))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 9)
+                }
+                .buttonStyle(.bordered)
+            } else {
+                Button {
+                    close()
+                } label: {
+                    Text(notice?.displayButton ?? "知道了")
+                        .fontWeight(.semibold)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                }
+                .buttonStyle(.borderedProminent)
             }
         }
+        .padding(.horizontal, 20)
+        .padding(.top, 18)
+        .padding(.bottom, 18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            GeometryReader { proxy in
+                Color.clear.preference(
+                    key: NoticeContainerHeightKey.self,
+                    value: proxy.size.height
+                )
+            }
+        )
+        .onPreferenceChange(NoticeTextHeightKey.self) { height in
+            textHeight = height
+        }
+        .onPreferenceChange(NoticeContainerHeightKey.self) { height in
+            guard height > 0 else { return }
+            containerHeight = height
+        }
+        .presentationDetents([.height(max(containerHeight, 170))])
+        .presentationDragIndicator(.visible)
+    }
+
+    private func close() {
+        updates.closeNotice()
+        dismiss()
     }
 }
