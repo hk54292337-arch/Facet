@@ -40,6 +40,7 @@ enum RenewReminder {
         return String(format: "%.1f", value)
     }
 
+    @MainActor
     static func shouldShow(license: LicenseManager) async -> Bool {
         await TrialCloud.sync()
 
