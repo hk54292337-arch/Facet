@@ -209,7 +209,7 @@ struct ToolsView: View {
                     }
                 }
 
-                Button("购卡点我") { license.openShop() }
+                Button("查看价格") { license.openShop() }
             }
         }
         .navigationTitle(Brand.name)
@@ -230,7 +230,7 @@ struct ToolsView: View {
             }
         }
         .alert("授权即将到期", isPresented: $showRenew) {
-            Button("购卡点我") { license.openShop() }
+            Button("查看价格") { license.openShop() }
             Button("稍后", role: .cancel) {}
         } message: {
             Text("当前授权剩余时间不足 \(RenewReminder.displayHours(reminderThresholdHours)) 小时，到期后应用将无法使用。")
