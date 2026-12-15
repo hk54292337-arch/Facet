@@ -8,6 +8,18 @@ struct CenteredActivationCard: View {
     @State private var code = ""
     @FocusState private var focused: Bool
 
+    private var displayMessage: String? {
+        if let error = license.errorText?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !error.isEmpty {
+            return error
+        }
+        if let message = license.message?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !message.isEmpty {
+            return message
+        }
+        return nil
+    }
+
     var body: some View {
         ZStack {
             Color.black.opacity(0.26)
@@ -54,7 +66,7 @@ struct CenteredActivationCard: View {
                     .padding(.vertical, 13)
                     .facetGlassSurface(cornerRadius: 15, interactive: true)
 
-                if let error = license.errorText, !error.isEmpty {
+                if let error = displayMessage, !error.isEmpty {
                     Text(error)
                         .font(.footnote)
                         .foregroundStyle(.red)
