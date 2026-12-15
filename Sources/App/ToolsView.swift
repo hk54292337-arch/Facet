@@ -6,10 +6,96 @@
 
 import SwiftUI
 
+enum RenewReminder {
+    struct Config {
+        var enabled = true
+        var thresholdHours: Double = 48
+        var intervalHours: Double = 24
+    }
+
+    private static let cloudCacheKey = "trial.cloud.config.v1"
+
+    static func loadConfig() -> Config {
+        var config = Config()
+
+        guard let data = UserDefaults.standard.data(forKey: cloudCacheKey),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return config
+        }
+
+        let nested = (root["renewReminder"] as? [String: Any])
+            ?? (root["licenseReminder"] as? [String: Any])
+            ?? [:]
+
+        if let enabled = boolValue(nested["enabled"]) ?? boolValue(root["renewReminderEnabled"]) {
+            config.enabled = enabled
+        }
+        if let hours = numberValue(nested["thresholdHours"]) ?? numberValue(root["renewReminderThresholdHours"]) {
+            config.thresholdHours = min(max(hours, 1), 24 * 30)
+        }
+        if let hours = numberValue(nested["intervalHours"]) ?? numberValue(root["renewReminderIntervalHours"]) {
+            config.intervalHours = min(max(hours, 0), 24 * 7)
+        }
+        return config
+    }
+
+    static func shouldShow(
+        isActive: Bool,
+        expiresAt: Date?,
+        isPermanent: Bool,
+        isFreeEdition: Bool,
+        now: Date,
+        config: Config = RenewReminder.loadConfig()
+    ) -> (show: Bool, config: Config) {
+        guard config.enabled,
+              isActive,
+              !isPermanent,
+              !isFreeEdition,
+              let expiresAt else {
+            return (false, config)
+        }
+
+        let remaining = expiresAt.timeIntervalSince(now)
+        guard remaining > 0,
+              remaining <= config.thresholdHours * 3600 else {
+            return (false, config)
+        }
+
+        let expiryStamp = Int(expiresAt.timeIntervalSince1970)
+        let lastKey = "license.renewReminder.lastShown.v2.\(expiryStamp)"
+        let lastShown = UserDefaults.standard.double(forKey: lastKey)
+
+        if config.intervalHours > 0,
+           lastShown > 0,
+           now.timeIntervalSince1970 - lastShown < config.intervalHours * 3600 {
+            return (false, config)
+        }
+
+        UserDefaults.standard.set(now.timeIntervalSince1970, forKey: lastKey)
+        return (true, config)
+    }
+
+    static func displayHours(_ value: Double) -> String {
+        if value.truncatingRemainder(dividingBy: 1) == 0 {
+            return String(Int(value))
+        }
+        return String(format: "%.1f", value)
+    }
+
+    private static func numberValue(_ value: Any?) -> Double? {
+        (value as? NSNumber)?.doubleValue
+    }
+
+    private static func boolValue(_ value: Any?) -> Bool? {
+        value as? Bool
+    }
+}
+
 struct ToolsView: View {
     @EnvironmentObject private var model: AppModel
     @StateObject private var license = LicenseManager.shared
     @State private var showRenew = false
+    @State private var reminderThresholdHours: Double = 48
 
     var body: some View {
         List {
@@ -128,13 +214,26 @@ struct ToolsView: View {
         }
         .navigationTitle(Brand.name)
         .onAppear {
-            if license.isExpiringSoon { showRenew = true }
+            Task {
+                await TrialCloud.sync()
+                let result = RenewReminder.shouldShow(
+                    isActive: license.status == .active,
+                    expiresAt: license.expiresAt,
+                    isPermanent: license.isPermanent,
+                    isFreeEdition: license.isFreeEdition,
+                    now: license.currentDate
+                )
+                if result.show {
+                    reminderThresholdHours = result.config.thresholdHours
+                    showRenew = true
+                }
+            }
         }
         .alert("授权即将到期", isPresented: $showRenew) {
             Button("购卡点我") { license.openShop() }
             Button("稍后", role: .cancel) {}
         } message: {
-            Text("当前授权剩余时间不足 48 小时，到期后应用将无法使用。")
+            Text("当前授权剩余时间不足 \(RenewReminder.displayHours(reminderThresholdHours)) 小时，到期后应用将无法使用。")
         }
     }
 }
@@ -156,6 +255,7 @@ struct ToolRow: View {
                 Text(title).foregroundStyle(.primary)
                 Text(detail).font(.caption).foregroundStyle(.secondary)
             }
+            Spacer(minLength: 0)
         }
         .padding(.vertical, 2)
     }
