@@ -12,8 +12,8 @@ import Foundation
 func L(_ key: String) -> String { NSLocalizedString(key, comment: "") }
 
 enum Brand {
-    static let name = "iPhone主题"
-    static let developer = "huamidev"
+    static let name = "酷桌面"
+    static let developer = "CoolDesktop（基于 Facet / huamidev）"
     static let github = URL(string: "https://github.com/huami1314/Facet")!
 
     static var version: String {
@@ -24,5 +24,5 @@ enum Brand {
     }
 
     /// Upstream compatibility string, kept in one place.
-    static let osRange = "iOS 16.0 – 27.3 RC"
+    static let osRange = "iOS 16.0 – 27.3"
 }

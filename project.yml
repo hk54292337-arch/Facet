@@ -8,12 +8,18 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.3.6"
+    MARKETING_VERSION: "1.0.0"
     CURRENT_PROJECT_VERSION: "1"
-    TARGETED_DEVICE_FAMILY: "1"
+    TARGETED_DEVICE_FAMILY: "1,2"
     CODE_SIGN_STYLE: Automatic
     DEVELOPMENT_TEAM: ""
+    CLANG_ENABLE_OBJC_ARC: YES
     ENABLE_BITCODE: NO
+
+packages:
+  ZIPFoundation:
+    url: https://github.com/weichsel/ZIPFoundation.git
+    exactVersion: 0.9.21
 
 targets:
   Facet:
@@ -22,11 +28,9 @@ targets:
     sources:
       - path: Sources
         excludes:
-          - "ShareExtension/**"
           - Widgets/**
     dependencies:
-      - target: FacetShare
-        embed: true
+      - package: ZIPFoundation
       - target: FacetWidgets
         embed: true
     settings:
@@ -43,23 +47,6 @@ targets:
         CODE_SIGN_IDENTITY: ""
         GENERATE_INFOPLIST_FILE: NO
         OTHER_LDFLAGS: "-Wl,-no_compact_unwind"
-
-  FacetShare:
-    type: app-extension
-    platform: iOS
-    sources:
-      - path: Sources/ShareExtension
-    settings:
-      base:
-        PRODUCT_NAME: FacetShare
-        PRODUCT_BUNDLE_IDENTIFIER: com.huami.facet.share
-        INFOPLIST_FILE: Sources/ShareExtension/Info.plist
-        CODE_SIGN_ENTITLEMENTS: ShareExtension.entitlements
-        CODE_SIGNING_ALLOWED: NO
-        CODE_SIGNING_REQUIRED: NO
-        CODE_SIGN_IDENTITY: ""
-        GENERATE_INFOPLIST_FILE: NO
-        SKIP_INSTALL: YES
 
   FacetWidgets:
     type: app-extension
@@ -92,5 +79,4 @@ schemes:
     build:
       targets:
         Facet: all
-        FacetShare: all
         FacetWidgets: all
